@@ -1,0 +1,30 @@
+name: CI
+on: { push: { branches: [master] }, pull_request: {} }
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr
+      - run: pip install --extra-index-url https://download.pytorch.org/whl/cpu torch torchvision && pip install -r requirements.txt -r requirements-dev.txt
+      - run: python -m pytest tests -q
+      - name: Precision gate (zero false alarms on planted faults)
+        run: python -m eval.run_eval --quick
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: gitleaks/gitleaks-action@v2
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install pip-audit cyclonedx-bom && pip-audit -r requirements.txt || true
+      - run: cyclonedx-py requirements requirements.txt -o sbom.json
+      - uses: actions/upload-artifact@v4
+        with: { name: sbom, path: sbom.json }
+      - uses: aquasecurity/trivy-action@0.28.0
+        with: { scan-type: fs, severity: "HIGH,CRITICAL", ignore-unfixed: true, exit-code: "0" }

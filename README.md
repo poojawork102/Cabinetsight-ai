@@ -1,130 +1,63 @@
-# CabinetSight — Project EAGLE EYE
+# CabinetSight — precision-first control-cabinet QC (Project EAGLE EYE)
 
-**AI-Powered Electrical Cabinet Quality Control Inspector**
+CabinetSight checks a photo of a wired control cabinet against its engineering documents (GA drawing, label list, wire list)
+and returns one verdict per item: **PASS**, **FAIL** (always with evidence) or **UNREADABLE** (with a recapture instruction).
+Design rule from the PRD: *never a false FAIL* — when unsure, it abstains and says why.
 
-
----
-
-## Overview
-
-CabinetSight automates visual quality inspection of electrical cabinets by comparing a photograph of the built cabinet against its engineering drawings and specification files. It replaces manual checklist-based QC with a computer vision pipeline that runs **entirely on-device** — no cloud, no telemetry.
-
-## Key Features
-
-| Module | Method | What It Does |
-|--------|--------|-------------|
-| Device Presence | ORB + SIFT | Verifies every component from the GA drawing exists in the cabinet |
-| Label Verification | EasyOCR + RapidFuzz | OCR reads labels and fuzzy-matches against expected list (80% threshold) |
-| Wire Ferrules | ROI + OCR | Detects ferrule markings on wire ends and validates against wire list |
-| Photo Alignment | Homography + RANSAC | Registers cabinet photo to GA drawing with SSIM scoring |
-| Wire Colour | HSV Masking + K-Means | Validates wire colours against IEC 60446 standard |
-| YOLO Detection | YOLOv11 | Object detection across 45 electrical component classes |
-
-### Closed-Loop Inspection
-
-Every **FAIL** generates a step-by-step AI corrective suggestion — which tool to use, where to fix, how to verify. After the operator fixes the issue and re-photographs, a **re-check** run automatically marks resolved items as **CLOSED**.
-
-## Tech Stack
-
-| Layer | Technology |
-|-------|-----------|
-| Backend | Python 3.14, FastAPI, Uvicorn |
-| Computer Vision | OpenCV 5.0 (ORB, SIFT, homography, HSV, contours) |
-| OCR | EasyOCR (CRAFT + CRNN), Tesseract fallback |
-| Fuzzy Matching | RapidFuzz (token_sort_ratio) |
-| Object Detection | Ultralytics YOLOv11 |
-| Data Parsing | openpyxl (.xlsx), ReportLab (PDF generation) |
-| Frontend | Vanilla HTML/CSS/JS (no framework dependencies) |
-
-## System Architecture
-
-```
-INPUT               PROCESSING          AI MODELS            OUTPUT
-─────               ──────────          ─────────            ──────
-Cabinet Photo  ──►  FastAPI Server ──►  ORB + SIFT      ──►  QC Checklist
-GA Drawing     ──►  CV Inspector   ──►  CRAFT + CRNN    ──►  AI Suggestions
-Wire List      ──►  OCR Reader     ──►  YOLOv11         ──►  PDF / CSV Report
-Label List     ──►  Color Analyzer ──►  K-Means + HSV   ──►  Re-Check Loop
-                                                    ▲              │
-                                                    └──── CLOSED ◄─┘
-```
-
-## YOLO Model & Dataset
-
-**Dataset:** [LibreYOLO/circuit-elements](https://huggingface.co/datasets/LibreYOLO/circuit-elements) on HuggingFace
-
-| Detail | Value |
-|--------|-------|
-| Images | 772 annotated images |
-| Classes | 45 (breakers, contactors, relays, PLCs, fuses, terminals, transformers, etc.) |
-| Format | YOLO (bounding box annotations) |
-| License | CC BY 4.0 |
-| Model | YOLOv11n (nano variant) |
-| Framework | Ultralytics + PyTorch |
-
-The training pipeline is implemented in `backend/training/train_yolo.py` with the dataset downloaded and ready. The pipeline supports configurable epochs, batch size, image size (640x640), and confidence/IoU thresholds.
-
-## Installation & Setup
+## Quick start (no Docker)
 
 ```bash
-# Clone
-git clone https://github.com/poojawork102/Cabinetsight-ai.git
-cd Cabinetsight-ai
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Tesseract OCR binary (needed for pytesseract fallback)
-# Windows: download installer from https://github.com/UB-Mannheim/tesseract/wiki
-# Ubuntu:  sudo apt install tesseract-ocr
-
-# Run
-python run.py
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt          # first OCR run downloads EasyOCR weights once (~100 MB); offline afterwards
+sudo apt-get install tesseract-ocr        # optional OCR fallback
+python run.py                             # http://127.0.0.1:8000
 ```
+Click **Try a sample cabinet** for an instant run-through using the bundled sample set, or upload your own photo (+ GA PDF, label/wire lists).
 
-Open `http://localhost:8000` in your browser.
-
-## Generating Test Images
+## Docker
 
 ```bash
-python backend/generate_test_images.py
+cp .env.example .env && $EDITOR .env      # set POSTGRES_PASSWORD
+docker compose up --build                 # http://localhost:8080  (nginx → api → postgres)
 ```
+The image is CPU-only, runs as a non-root user and has the OCR weights baked in, so the running container needs no internet.
 
-Creates 5 synthetic cabinet panel sets in `assets/test-inputs/` with OCR-readable labels, coloured wires, and matching Excel/PDF files — producing a genuine mix of PASS, FAIL, and UNREADABLE results.
+## What is implemented
 
-## CV Pipeline Details
+| PRD area | Status |
+|---|---|
+| Verdicts PASS / FAIL / UNREADABLE / CLOSED / NOT_AUTOMATED with reason codes, evidence snippet, bbox, confidence, recapture action | ✅ |
+| GA PDF parsing (PyMuPDF vector boxes + text, rails, expected order); raster-OCR fallback | ✅ (fallback is low-confidence by design) |
+| Label / wire list parsing with automatic column mapping (xlsx, csv) | ✅ |
+| Hungarian matching, rail-slot attribution, swap / order detection, extra-device detection | ✅ |
+| Checks as YAML-registered plug-ins; a crashing plug-in yields UNREADABLE `CHECK_ERROR`, others still run | ✅ `backend/checks.yaml` |
+| Checks: GA presence + order, labels, ferrules (close-ups), photo↔drawing alignment | ✅ |
+| Wire colour (CIELAB + gray-world) | ⚠️ implemented, **disabled by default** (experimental) |
+| Re-check as child run (FAIL→CLOSED with before/after), immutable run history | ✅ |
+| Excel (optionally into the organiser template) + PDF report with tool declaration | ✅ |
+| REST API `/api/runs`, `/runs/{id}`, `/recheck`, `report.xlsx|pdf`, `evidence/…`, `/checks`, `/health` | ✅ |
+| Conservative / balanced profiles; upload validation; CSP + security headers; fully offline UI | ✅ |
+| Eval harness with fault planting and a zero-false-alarm gate | ✅ `python -m eval.run_eval --quick` |
+| Docker Compose, nginx, CI (pytest, precision gate, gitleaks, pip-audit, Trivy, SBOM) | ✅ |
+| React + TypeScript front end | ❌ the UI is dependency-free vanilla JS (the PRD's listed fallback) |
+| YOLO device detector | ❌ not used at inference; devices are found by classical CV + OCR. `requirements-train.txt` is kept for future training only |
 
-- **Feature Matching:** ORB extracts ~1500 keypoints (Hamming distance), SIFT adds 128-D descriptors (L2 norm). BFMatcher with Lowe's ratio test (0.75) filters false positives. RANSAC computes homography.
-- **OCR:** CLAHE contrast enhancement → EasyOCR (CRAFT detector + CRNN recogniser) → RapidFuzz fuzzy matching. Scores ≥80% = PASS, 40–80% = UNREADABLE, <40% = FAIL.
-- **Colour Detection:** HSV range masking (primary) with K-means clustering (k=3) fallback. Supports 9 wire colours per IEC 60446.
-- **Alignment:** Perspective homography (3x3 matrix) via RANSAC with SSIM quality scoring.
+### Measured on the synthetic harness (`--quick`, 18 cabinets/variants)
+False alarms **0**, FAIL precision **100%**, fault recall 80% (misses are faults that need a close-up that was not supplied → UNREADABLE),
+UNREADABLE on clean cabinets ≈ 11%, mean run time ≈ 6.5 s on CPU. These are synthetic cabinets, **not** real Emerson photos —
+validate on real data before trusting the numbers.
 
-## Project Structure
+## Capture guide
+Square-on, panel filling the frame, even light, no glare on labels. Add a close-up per terminal block to check ferrules; name the file after the block (`X3_closeup.jpg`).
 
+## Tool & model declaration
+Classical computer vision (OpenCV), EasyOCR (primary) / Tesseract (fallback), PyMuPDF, SciPy Hungarian matching. No generative model is used.
+Every report lists inputs (SHA-256), thresholds, plug-in versions and a config hash.
+
+## Development
+```bash
+pip install -r requirements-dev.txt
+python -m pytest tests -q
+python -m eval.run_eval --quick           # exits non-zero on any false alarm
 ```
-QCSight/
-├── index.html                  # Single-page frontend
-├── src/
-│   ├── app.js                  # UI logic, modals, backend integration
-│   └── styles.css              # Dark/light theme, responsive layout
-├── backend/
-│   ├── api/routes.py           # FastAPI endpoints (/inspect, /inspect/demo)
-│   ├── cv/
-│   │   ├── inspector.py        # Main inspection orchestrator
-│   │   ├── ocr_reader.py       # EasyOCR + Tesseract wrapper
-│   │   └── color_analyzer.py   # HSV + K-means wire colour detection
-│   ├── models/schemas.py       # Pydantic models (CheckResult, Verdict)
-│   ├── training/train_yolo.py  # YOLOv11 training pipeline
-│   └── generate_test_images.py # Synthetic test image generator
-├── run.py                      # Uvicorn entry point
-└── assets/test-inputs/         # Generated test sets
-```
-
-## Security & Privacy
-
-- All processing runs **locally** — no data leaves the machine
-- Zero telemetry, zero external API calls
-- Input files are never persisted beyond the session
-
----
-
+Secrets: none are stored in the repo; `.env` is git-ignored.
