@@ -1,272 +1,169 @@
-"""
-FastAPI routes for cabinet inspection API.
-Handles file uploads, runs CV pipeline, returns results.
-"""
-import io
-import cv2
-import numpy as np
-from pathlib import Path
-from fastapi import APIRouter, UploadFile, File, Form, HTTPException
-from typing import Optional
+"""REST API (PRD 9.1): /runs, /runs/{id}, /runs/{id}/recheck, reports, evidence, /checks, /health."""
+from __future__ import annotations
 
-from ..cv.inspector import CabinetInspector
-from ..models.schemas import InspectionResponse, HealthResponse
+import re
+from pathlib import Path
+
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+
+from .. import db
+from ..config import DATA_DIR, MAX_UPLOAD_MB, ROOT, VERSION
+from ..cv.ocr_engine import get_engine
+from ..engine import runs as R
+from ..engine.uploads import UploadError
+from ..models.schemas import HealthResponse
 
 router = APIRouter()
-
-UPLOAD_DIR = Path(__file__).parent.parent / "uploads"
-UPLOAD_DIR.mkdir(exist_ok=True)
-
-
-def _read_upload(file: UploadFile) -> np.ndarray:
-    contents = file.file.read()
-    nparr = np.frombuffer(contents, np.uint8)
-    img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
-    if img is None:
-        raise HTTPException(status_code=400, detail=f"Cannot decode image: {file.filename}")
-    return img
+RUN_RE = re.compile(r"^CS-\d{6}-[A-F0-9]{4}$")
+EV_RE = re.compile(r"^r\d{1,4}(_before)?$")
+SAMPLES = ROOT / "assets" / "test-inputs"
 
 
-def _parse_label_list(file: UploadFile) -> list[dict]:
-    from openpyxl import load_workbook
-    contents = file.file.read()
-    wb = load_workbook(io.BytesIO(contents), read_only=True)
-    ws = wb.active
-    rows = list(ws.iter_rows(min_row=2, values_only=True))
-    wb.close()
-    results = []
-    for row in rows:
-        if not row or not row[0]:
-            continue
-        device = str(row[0]).strip()
-        label = str(row[1]).strip() if len(row) > 1 and row[1] else device
-        position = str(row[2]).strip() if len(row) > 2 and row[2] else ""
-        results.append({"device": device, "label": label, "name": f"{device} ({label})", "id": label})
-    return results
+def _read(f: UploadFile | None) -> tuple[str, bytes] | None:
+    if f is None or not f.filename:
+        return None
+    data = f.file.read(MAX_UPLOAD_MB * 1024 * 1024 + 1)
+    if len(data) > MAX_UPLOAD_MB * 1024 * 1024:
+        raise HTTPException(413, f"{f.filename}: larger than the {MAX_UPLOAD_MB} MB limit")
+    return f.filename, data
 
 
-def _parse_wire_list(file: UploadFile) -> tuple[list[dict], list[dict]]:
-    from openpyxl import load_workbook
-    contents = file.file.read()
-    wb = load_workbook(io.BytesIO(contents), read_only=True)
-    ws = wb.active
-    rows = list(ws.iter_rows(min_row=2, values_only=True))
-    wb.close()
-    ferrules = []
-    colors = []
-    for row in rows:
-        if not row or not row[0]:
-            continue
-        wire_id = str(row[0]).strip()
-        color = str(row[3]).strip().lower() if len(row) > 3 and row[3] else ""
-        ferrule_id = str(row[4]).strip() if len(row) > 4 and row[4] else ""
-        if ferrule_id:
-            ferrules.append({"id": ferrule_id})
-        if color and color in ("red", "blue", "green", "yellow", "black", "white", "brown", "orange", "grey"):
-            colors.append({"name": f"Wire {wire_id}", "color": color})
-    return ferrules, colors
+def _run_or_404(run_id: str) -> dict:
+    if not RUN_RE.match(run_id):
+        raise HTTPException(404, "Unknown run")
+    run = db.get_run(run_id)
+    if not run:
+        raise HTTPException(404, "Unknown run")
+    return run
+
+
+def _fail(e: Exception):
+    if isinstance(e, UploadError):
+        raise HTTPException(400, str(e))
+    raise e
 
 
 @router.get("/health", response_model=HealthResponse)
-async def health():
-    return HealthResponse()
+def health():
+    eng = get_engine()
+    return HealthResponse(version=VERSION, ocr_engine=eng.version if eng.available else None, model_hash=R.model_hash("conservative"))
 
 
-@router.post("/inspect", response_model=InspectionResponse)
-async def run_inspection(
+@router.get("/checks")
+def checks():
+    return {"checks": R.registry().describe(), "profiles": ["conservative", "balanced"]}
+
+
+@router.post("/runs")
+def create_run(
     photo: UploadFile = File(..., description="Cabinet photo (JPG/PNG)"),
-    reference: Optional[UploadFile] = File(None, description="GA drawing / reference image"),
-    wire_list: Optional[UploadFile] = File(None, description="Wire list Excel"),
-    label_list: Optional[UploadFile] = File(None, description="Label list Excel"),
+    ga: UploadFile | None = File(None, description="GA drawing (PDF)"),
+    reference: UploadFile | None = File(None, description="Alias of ga"),
+    wire_list: UploadFile | None = File(None),
+    label_list: UploadFile | None = File(None),
+    checklist: UploadFile | None = File(None, description="Organiser QC checklist template (xlsx)"),
+    closeups: list[UploadFile] = File(default=[], description="Close-ups, file name starts with the terminal block id, e.g. X3_closeup.jpg"),
     project_name: str = Form("Control cabinet QC"),
-    checks: str = Form("presence,labels,ferrules,alignment,colour"),
-    confidence_threshold: float = Form(0.72),
+    checks: str = Form(""),
+    profile: str = Form("conservative"),
+    confidence_threshold: float | None = Form(None),
 ):
-    photo_img = _read_upload(photo)
-
-    ref_img = None
-    if reference:
-        try:
-            ref_img = _read_upload(reference)
-        except HTTPException:
-            ref_img = None
-
-    check_list = [c.strip() for c in checks.split(",") if c.strip()]
-
-    expected_labels = None
-    expected_devices = None
-    if label_list:
-        parsed = _parse_label_list(label_list)
-        if parsed:
-            expected_labels = [{"device": p["device"], "label": p["label"]} for p in parsed]
-            expected_devices = [{"name": p["name"], "id": p["id"]} for p in parsed]
-
-    expected_ferrules = None
-    expected_colors = None
-    if wire_list:
-        ferrules, colors = _parse_wire_list(wire_list)
-        if ferrules:
-            expected_ferrules = ferrules
-        if colors:
-            expected_colors = colors
-
-    inspector = CabinetInspector(confidence_threshold=confidence_threshold)
-
-    result = inspector.inspect(
-        photo=photo_img,
-        reference=ref_img,
-        checks=check_list,
-        project_name=project_name,
-        photo_filename=photo.filename or "cabinet.jpg",
-        expected_devices=expected_devices,
-        expected_labels=expected_labels,
-        expected_ferrules=expected_ferrules,
-        expected_wire_colors=expected_colors,
-    )
-
-    return result
+    files = {}
+    for role, f in (("photo", photo), ("ga", ga or reference), ("wire_list", wire_list), ("label_list", label_list), ("checklist", checklist)):
+        r = _read(f)
+        if r:
+            files[role] = r
+    cu = [c for c in (_read(f) for f in closeups) if c]
+    try:
+        return R.create_run(files, cu, project_name.strip() or "Control cabinet QC", [c for c in checks.split(",") if c.strip()] or None,
+                            profile, confidence_threshold)
+    except Exception as e:  # noqa: BLE001
+        _fail(e)
 
 
-@router.post("/inspect/demo", response_model=InspectionResponse)
-async def run_demo_inspection(
-    confidence_threshold: float = Form(0.72),
-    checks: str = Form("presence,labels,ferrules,alignment,colour"),
-):
-    demo_path = Path(__file__).parent.parent.parent / "assets" / "cabinet-demo.png"
-    ref_path = Path(__file__).parent.parent.parent / "assets" / "cabinet-reference.png"
-
-    if not demo_path.exists():
-        raise HTTPException(status_code=404, detail="Demo cabinet image not found")
-
-    photo_img = cv2.imread(str(demo_path))
-    if photo_img is None:
-        raise HTTPException(status_code=500, detail="Cannot read demo image")
-
-    ref_img = None
-    if ref_path.exists():
-        ref_img = cv2.imread(str(ref_path))
-
-    check_list = [c.strip() for c in checks.split(",") if c.strip()]
-
-    inspector = CabinetInspector(confidence_threshold=confidence_threshold)
-
-    result = inspector.inspect(
-        photo=photo_img,
-        reference=ref_img,
-        checks=check_list,
-        project_name="Control cabinet QC (Demo)",
-        photo_filename="cabinet-demo.png",
-    )
-
-    return result
+@router.get("/runs")
+def list_runs(limit: int = 100):
+    return {"runs": db.list_runs(max(1, min(limit, 500)))}
 
 
-@router.post("/analyze/features")
-async def analyze_features(
-    photo: UploadFile = File(..., description="Cabinet photo to analyze"),
-):
-    """Returns detected features/keypoints for visualization on frontend."""
-    from ..cv.feature_extractor import FeatureExtractor, DeviceDetector
-
-    photo_img = _read_upload(photo)
-    h, w = photo_img.shape[:2]
-
-    extractor = FeatureExtractor(method="orb", n_features=1500)
-    kps, descs = extractor.extract(photo_img)
-
-    detector = DeviceDetector()
-    regions = detector.find_device_contours(photo_img)
-
-    keypoints = [
-        {"x": round(kp.pt[0] / w * 100, 2), "y": round(kp.pt[1] / h * 100, 2), "size": round(kp.size, 1)}
-        for kp in kps[:200]
-    ]
-
-    detected_regions = [
-        {
-            "x": round(r.x / w * 100, 1), "y": round(r.y / h * 100, 1),
-            "w": round(r.w / w * 100, 1), "h": round(r.h / h * 100, 1),
-            "confidence": round(r.confidence, 3),
-            "keypoints": r.keypoints_count,
-        }
-        for r in regions
-    ]
-
-    return {
-        "total_keypoints": len(kps),
-        "total_regions": len(regions),
-        "descriptor_shape": list(descs.shape) if descs is not None else None,
-        "keypoints": keypoints,
-        "regions": detected_regions,
-    }
+@router.get("/runs/{run_id}")
+def get_run(run_id: str):
+    return _run_or_404(run_id)
 
 
-@router.post("/analyze/ocr")
-async def analyze_ocr(
-    photo: UploadFile = File(..., description="Cabinet photo for OCR"),
-):
-    """Returns all detected text in the image for frontend overlay."""
-    from ..cv.ocr_reader import CabinetOCR
-
-    photo_img = _read_upload(photo)
-    h, w = photo_img.shape[:2]
-    ocr = CabinetOCR()
-    results = ocr.read_text(photo_img)
-
-    return {
-        "total_detections": len(results),
-        "texts": [
-            {
-                "text": r.text,
-                "confidence": round(r.confidence, 3),
-                "bbox": {
-                    "x": round(r.bbox[0] / w * 100, 1),
-                    "y": round(r.bbox[1] / h * 100, 1),
-                    "w": round(r.bbox[2] / w * 100, 1),
-                    "h": round(r.bbox[3] / h * 100, 1),
-                },
-                "method": r.method,
-            }
-            for r in results
-        ],
-    }
+@router.post("/runs/{run_id}/recheck")
+def recheck(run_id: str, photo: UploadFile = File(...), closeups: list[UploadFile] = File(default=[])):
+    parent = _run_or_404(run_id)
+    p = _read(photo)
+    if not p:
+        raise HTTPException(400, "A new photo is required")
+    cu = [c for c in (_read(f) for f in closeups) if c]
+    try:
+        return R.recheck(parent, p, cu)
+    except Exception as e:  # noqa: BLE001
+        _fail(e)
 
 
-@router.post("/analyze/colors")
-async def analyze_colors(
-    photo: UploadFile = File(..., description="Cabinet photo for color analysis"),
-):
-    """Returns dominant color clusters for frontend visualization."""
-    from ..cv.color_analyzer import WireColorAnalyzer
+def _file(run_id: str, rel: str, media: str, name: str | None = None):
+    _run_or_404(run_id)
+    p = (R.run_dir(run_id) / rel).resolve()
+    if not str(p).startswith(str(R.run_dir(run_id).resolve())) or not p.is_file():
+        raise HTTPException(404, "Not found")
+    return FileResponse(p, media_type=media, filename=name, headers={"Cache-Control": "private, max-age=3600"} if not name else None)
 
-    photo_img = _read_upload(photo)
-    analyzer = WireColorAnalyzer()
 
-    wire_regions = analyzer.detect_wire_regions(photo_img)
-    h, w = photo_img.shape[:2]
+@router.get("/runs/{run_id}/report.xlsx")
+def report_xlsx(run_id: str):
+    return _file(run_id, "report.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", f"{run_id}-checklist.xlsx")
 
-    overall = analyzer.detect_dominant_colors(photo_img, n_colors=5)
 
-    region_colors = []
-    for rx, ry, rw, rh in wire_regions[:10]:
-        roi = photo_img[ry:ry+rh, rx:rx+rw]
-        colors = analyzer.detect_dominant_colors(roi, n_colors=2)
-        region_colors.append({
-            "region": {
-                "x": round(rx / w * 100, 1), "y": round(ry / h * 100, 1),
-                "w": round(rw / w * 100, 1), "h": round(rh / h * 100, 1),
-            },
-            "colors": [
-                {"name": c.color_name, "confidence": round(c.confidence, 3), "ratio": round(c.pixel_ratio, 3)}
-                for c in colors
-            ],
-        })
+@router.get("/runs/{run_id}/report.pdf")
+def report_pdf(run_id: str):
+    return _file(run_id, "report.pdf", "application/pdf", f"{run_id}-report.pdf")
 
-    return {
-        "dominant_colors": [
-            {"name": c.color_name, "confidence": round(c.confidence, 3), "ratio": round(c.pixel_ratio, 3),
-             "hsv": list(c.dominant_hsv)}
-            for c in overall
-        ],
-        "wire_regions": region_colors,
-    }
+
+@router.get("/runs/{run_id}/photo")
+def photo(run_id: str):
+    return _file(run_id, "photo.jpg", "image/jpeg")
+
+
+@router.get("/runs/{run_id}/annotated")
+def annotated(run_id: str):
+    return _file(run_id, "annotated.jpg", "image/jpeg")
+
+
+@router.get("/runs/{run_id}/evidence/{name}.png")
+def evidence(run_id: str, name: str):
+    if not EV_RE.match(name):
+        raise HTTPException(404, "Not found")
+    return _file(run_id, f"evidence/{name}.png", "image/png")
+
+
+# ---- bundled sample cabinets so a reviewer can try the engine without any files -----------------
+def _samples():
+    out = []
+    for d in sorted(SAMPLES.glob("set*")):
+        if (d / f"{d.name}_photo.jpg").exists():
+            out.append(d.name)
+    return out
+
+
+@router.get("/samples")
+def samples():
+    return {"samples": _samples()}
+
+
+@router.post("/samples/{sample_id}/run")
+def run_sample(sample_id: str, checks: str = Form(""), profile: str = Form("conservative")):
+    if sample_id not in _samples():
+        raise HTTPException(404, "Unknown sample")
+    d = SAMPLES / sample_id
+    files = {"photo": (f"{sample_id}_photo.jpg", (d / f"{sample_id}_photo.jpg").read_bytes()),
+             "ga": (f"{sample_id}_ga_drawing.pdf", (d / f"{sample_id}_ga_drawing.pdf").read_bytes()),
+             "wire_list": (f"{sample_id}_wire_list.xlsx", (d / f"{sample_id}_wire_list.xlsx").read_bytes()),
+             "label_list": (f"{sample_id}_label_list.xlsx", (d / f"{sample_id}_label_list.xlsx").read_bytes())}
+    try:
+        return R.create_run(files, [], f"Sample cabinet {sample_id}", [c for c in checks.split(",") if c.strip()] or None, profile, None)
+    except Exception as e:  # noqa: BLE001
+        _fail(e)

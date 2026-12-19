@@ -7,6 +7,12 @@ build/
 venv/
 .venv/
 .env
+.env.*
+!.env.example
+
+# runtime data (never commit run history, uploads or organiser data)
+data/
+backend/uploads/
 
 # YOLO / ML
 *.pt
@@ -15,11 +21,12 @@ runs/
 backend/training/dataset/
 wandb/
 
-# IDE
+# Node
+node_modules/
+
+# IDE / OS
 .vscode/
 .idea/
 *.swp
-
-# OS
 Thumbs.db
 .DS_Store
