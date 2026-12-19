@@ -43,7 +43,7 @@ The image is CPU-only, runs as a non-root user and has the OCR weights baked in,
 | YOLO device detector | ❌ not used at inference; devices are found by classical CV + OCR. `requirements-train.txt` is kept for future training only |
 
 ### Measured on the synthetic harness (`--quick`, 18 cabinets/variants)
-False alarms **0**, FAIL precision **100%**, fault recall 80% (misses are faults that need a close-up that was not supplied → UNREADABLE),
+False alarms **0** (also 0 on the full 72-case run incl. glare, tilt, blur, dark), FAIL precision **100%**, fault recall 80–88% (misses abstain as UNREADABLE),
 UNREADABLE on clean cabinets ≈ 11%, mean run time ≈ 6.5 s on CPU. These are synthetic cabinets, **not** real Emerson photos —
 validate on real data before trusting the numbers.
 

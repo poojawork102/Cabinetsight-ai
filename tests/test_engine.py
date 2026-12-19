@@ -73,3 +73,9 @@ def test_profiles_differ():
     from backend.config import get_profile
     c, b = get_profile("conservative"), get_profile("balanced")
     assert c.t_ocr > b.t_ocr and c.t_match >= b.t_match
+
+
+def test_glare_never_produces_missing_fail(spec):
+    """Regression: a glare patch used to hide a device and yield a false 'Missing' FAIL."""
+    run = R.create_run(files_for(spec, Faults(glare=True)), [], "g", None, "conservative", None)
+    assert not [r for r in run["results"] if r["verdict"] == "FAIL"]

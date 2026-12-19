@@ -231,6 +231,10 @@ def assign(perc: Perception, expected: list[Expected], profile: Profile, ordered
                 m.state, m.why = UNDECIDED, "OCR_UNAVAILABLE"
             elif q.blurred:
                 m.state, m.why = UNDECIDED, "BLUR"
+            elif q.glare > 0.003:
+                # blown-out highlights can hide a device completely: absence is not proven (precision-first)
+                m.state, m.why = UNDECIDED, "LOW_OCR"
+                m.note = "Glare on the photo may be hiding this device, so it cannot be called missing."
             elif not gates["coverage_ok"]:
                 m.state, m.why = UNDECIDED, "OUT_OF_FRAME"
             else:
