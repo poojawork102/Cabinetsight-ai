@@ -1,0 +1,7 @@
+# Plug-in registry (FR-40..43). Adding a check = one new file + one line here.
+checks:
+  - {id: ga_presence, ui: presence,   module: backend.plugins.ga_check,        cls: GACheck,        enabled: true}
+  - {id: label,       ui: labels,     module: backend.plugins.label_check,     cls: LabelCheck,     enabled: true}
+  - {id: ferrule,     ui: ferrules,   module: backend.plugins.ferrule_check,   cls: FerruleCheck,   enabled: true}
+  - {id: alignment,   ui: alignment,  module: backend.plugins.alignment_check, cls: AlignmentCheck, enabled: true}
+  - {id: wire_colour, ui: colour,     module: backend.plugins.wire_colour,     cls: WireColour,      enabled: false, params: {delta_e_max: 18}}

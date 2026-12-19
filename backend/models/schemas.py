@@ -1,6 +1,10 @@
-from pydantic import BaseModel, Field
-from typing import Optional
+"""Pydantic v2 data contract shared by API, plug-ins and UI (PRD section 9)."""
+from __future__ import annotations
+
 from enum import Enum
+from typing import Optional
+
+from pydantic import BaseModel, Field
 
 
 class Verdict(str, Enum):
@@ -11,48 +15,104 @@ class Verdict(str, Enum):
     NOT_AUTOMATED = "NOT_AUTOMATED"
 
 
-class BoundingBox(BaseModel):
-    x: float = Field(description="X position as percentage of image width")
-    y: float = Field(description="Y position as percentage of image height")
-    w: float = Field(description="Width as percentage of image width")
-    h: float = Field(description="Height as percentage of image height")
+class Reason(str, Enum):
+    MISSING = "MISSING"
+    ORDER_SWAP = "ORDER_SWAP"
+    WRONG_LABEL = "WRONG_LABEL"
+    NO_LABEL = "NO_LABEL"
+    NO_FERRULE = "NO_FERRULE"
+    WRONG_FERRULE = "WRONG_FERRULE"
+    WRONG_COLOUR = "WRONG_COLOUR"
+    EXTRA = "EXTRA"
+    OCCLUDED = "OCCLUDED"
+    LOW_OCR = "LOW_OCR"
+    OUT_OF_FRAME = "OUT_OF_FRAME"
+    BLUR = "BLUR"
+    NO_ALIGNMENT = "NO_ALIGNMENT"
+    NO_REFERENCE = "NO_REFERENCE"
+    OCR_UNAVAILABLE = "OCR_UNAVAILABLE"
+    CHECK_ERROR = "CHECK_ERROR"
+    UNPARSED = "UNPARSED"
+    NOT_ENABLED = "NOT_ENABLED"
+    DEPENDENCY = "DEPENDENCY"
+
+
+class Evidence(BaseModel):
+    bbox_norm: Optional[list[float]] = Field(default=None, description="[x,y,w,h] as 0..1 fractions of the photo")
+    snippet_path: Optional[str] = None
+    confidence: float = 0.0
+    before_snippet: Optional[str] = None
 
 
 class CheckResult(BaseModel):
-    id: str
-    check: str
+    result_id: str = ""
+    row_no: int = 0
+    check_id: str
+    item: str
+    check: str = Field(description="Human check name shown in the UI")
     name: str
     expected: str
     found: str
-    status: Verdict
-    confidence: float = Field(ge=0.0, le=1.0)
-    box: Optional[list[float]] = Field(default=None, description="[x,y,w,h] percentages")
+    verdict: Verdict
+    reason_code: Optional[Reason] = None
+    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
     detail: Optional[str] = None
+    action: Optional[str] = Field(default=None, description="Recapture / fix instruction")
+    evidence: Evidence = Field(default_factory=Evidence)
+    before_verdict: Optional[Verdict] = None
+    # --- convenience fields consumed by the existing UI ---
+    id: str = ""
+    status: Verdict = Verdict.UNREADABLE
+    box: Optional[list[float]] = Field(default=None, description="[x,y,w,h] percentages")
     suggestion: Optional[str] = None
 
+    def finalize(self) -> "CheckResult":
+        self.status = self.verdict
+        self.id = self.result_id
+        bb = self.evidence.bbox_norm
+        self.box = [round(v * 100, 2) for v in bb] if bb else None
+        self.suggestion = self.action
+        return self
 
-class InspectionRequest(BaseModel):
-    project_name: str = "Control cabinet QC"
-    checks: list[str] = ["presence", "labels", "ferrules", "alignment", "colour"]
-    confidence_threshold: float = 0.72
+
+class InputRecord(BaseModel):
+    role: str
+    filename: str
+    sha256: str
+    bytes: int
 
 
-class InspectionResponse(BaseModel):
+class InspectionRun(BaseModel):
     run_id: str
-    timestamp: str
+    parent_run_id: Optional[str] = None
     project: str
-    photo_file: str
+    created_at: str
+    created_by: str = "local"
+    inputs: list[InputRecord] = []
+    config_profile: str = "conservative"
+    thresholds: dict = {}
+    plugin_versions: dict = {}
+    model_hash: str = ""
+    timings: dict = {}
+    checks_run: list[str] = []
+    results: list[CheckResult] = []
+    notes: list[str] = []
+    perception: dict = {}
+    mode: str = "CV Analysis"
+    alignment_score: Optional[float] = None
+    # --- convenience mirrors for the UI ---
+    timestamp: str = ""
+    photo_file: str = ""
     drawing: Optional[str] = None
     wire_list: Optional[str] = None
     label_list: Optional[str] = None
-    checks_run: list[str]
-    confidence_threshold: float
-    results: list[CheckResult]
-    alignment_score: Optional[float] = None
-    mode: str = "CV Analysis"
+    confidence_threshold: float = 0.8
+    parent_run: Optional[str] = None
+    photo_url: Optional[str] = None
 
 
 class HealthResponse(BaseModel):
     status: str = "ok"
-    version: str = "0.2.0"
-    cv_backend: str = "OpenCV + ORB/AKAZE"
+    version: str
+    ocr_engine: Optional[str] = None
+    model_hash: str = ""
