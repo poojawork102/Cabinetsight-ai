@@ -19,7 +19,9 @@ from collections import Counter, defaultdict
 from .plant_faults import variants
 from .synth import Faults, files_for, make_spec, truth_for
 
-AUG = {"tilt+6": Faults(tilt=6), "tilt-8": Faults(tilt=-8), "blur": Faults(blur=1.4), "dark": Faults(dark=0.55), "glare": Faults(glare=True)}
+AUG = {"tilt+6": Faults(tilt=6), "tilt-8": Faults(tilt=-8), "blur": Faults(blur=1.4), "dark": Faults(dark=0.55), "glare": Faults(glare=True),
+       "phone": Faults(persp=0.04, noise=6, jpeg=55, shadow=True, cast=0.08, tilt=3),
+       "phone_harsh": Faults(persp=0.07, noise=12, jpeg=35, shadow=True, cast=0.15, blur=0.8, tilt=-5)}
 
 
 def main(argv=None) -> int:
@@ -59,7 +61,7 @@ def main(argv=None) -> int:
             cc = per_check[r["check_id"]]
             cc[v] += 1
             exp = truth.get(key)
-            if not faulty and not (f.tilt or f.blur or f.dark != 1 or f.glare):
+            if not faulty and not (f.tilt or f.blur or f.dark != 1 or f.glare or f.persp or f.noise or f.jpeg or f.shadow or f.cast):
                 stats["golden_items"] += 1
                 stats["golden_unreadable"] += v == "UNREADABLE"
             if v == "FAIL":
