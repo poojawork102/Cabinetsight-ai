@@ -41,6 +41,11 @@ class Faults:
     blur: float = 0.0
     dark: float = 1.0
     glare: bool = False
+    persp: float = 0.0     # perspective keystone, fraction of width
+    noise: float = 0.0     # gaussian sensor noise sigma
+    jpeg: int = 0          # re-encode quality (0 = off)
+    shadow: bool = False   # soft diagonal shadow + vignette
+    cast: float = 0.0      # warm colour cast strength
 
     def any_fault(self) -> bool:
         return bool(self.remove or self.swap or self.wrong_label or self.no_label or self.no_ferrule or self.wrong_colour)
@@ -131,6 +136,27 @@ def perturb(img: np.ndarray, f: Faults) -> np.ndarray:
         ov = np.zeros_like(img)
         cv2.ellipse(ov, (W // 2, 200), (350, 70), 20, 0, 360, (255, 255, 255), -1)
         img = cv2.addWeighted(img, 1.0, cv2.GaussianBlur(ov, (101, 101), 40), 0.9, 0)
+    if f.persp:
+        d = f.persp * W
+        src = np.float32([[0, 0], [W, 0], [W, H], [0, H]])
+        dst = np.float32([[d, d * 0.6], [W - d * 0.3, 0], [W, H], [0, H - d]])
+        img = cv2.warpPerspective(img, cv2.getPerspectiveTransform(src, dst), (W, H), borderMode=cv2.BORDER_REPLICATE)
+    if f.shadow:
+        yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+        g = 1.0 - 0.45 * np.clip((xx / W + yy / H - 0.7) / 1.3, 0, 1)
+        v = 1.0 - 0.25 * (((xx - W / 2) / W) ** 2 + ((yy - H / 2) / H) ** 2) * 4
+        img = np.clip(img.astype(np.float32) * (g * v)[..., None], 0, 255).astype(np.uint8)
+    if f.cast:
+        m = img.astype(np.float32)
+        m[..., 2] *= 1 + f.cast
+        m[..., 0] *= 1 - f.cast
+        img = np.clip(m, 0, 255).astype(np.uint8)
+    if f.noise:
+        rng = np.random.default_rng(7)
+        img = np.clip(img.astype(np.float32) + rng.normal(0, f.noise, img.shape), 0, 255).astype(np.uint8)
+    if f.jpeg:
+        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, int(f.jpeg)])
+        img = cv2.imdecode(buf, cv2.IMREAD_COLOR)
     return img
 
 

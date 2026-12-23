@@ -47,6 +47,10 @@ False alarms **0** (also 0 on the full 72-case run incl. glare, tilt, blur, dark
 UNREADABLE on clean cabinets ≈ 11%, mean run time ≈ 6.5 s on CPU. These are synthetic cabinets, **not** real Emerson photos —
 validate on real data before trusting the numbers.
 
+### Real-photo validation
+Synthetic runs now include phone-style degradation (perspective, sensor noise, JPEG artefacts, shadows, colour cast): still 0 false alarms.
+To score your own cabinets: `python -m eval.real_eval <folder>` (layout in the script header). Exit code 1 on any false alarm.
+
 ## Capture guide
 Square-on, panel filling the frame, even light, no glare on labels. Add a close-up per terminal block to check ferrules; name the file after the block (`X3_closeup.jpg`).
 
