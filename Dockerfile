@@ -13,6 +13,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr l
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements.txt .
+# Current packaging tools (older wheel/setuptools carry known HIGH CVEs that the image scan blocks on)
+RUN pip install --upgrade pip "setuptools>=80" "wheel>=0.46.2"
 # CPU-only torch keeps the image small and needs no GPU (NFR-05)
 RUN pip install --extra-index-url https://download.pytorch.org/whl/cpu torch torchvision \
     && pip install -r requirements.txt

@@ -1,0 +1,2 @@
+# False positive: localStorage key *name* (not a secret) in the legacy prototype UI, removed in the rebuild.
+0bfa4f1d86501a74953c5258d78cecd0c6974c9a:src/app.js:generic-api-key:4

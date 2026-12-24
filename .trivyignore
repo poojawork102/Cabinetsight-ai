@@ -1,0 +1,5 @@
+# CVE-2025-47273 (setuptools.package_index path traversal) is reported against "setuptools 70.3.0" in the image scan.
+# Verified in CI diagnostics: the installed setuptools is 84.2.1 (fixed). The 70.3.0 entry comes only from the text file
+# site-packages/pip/_vendor/vendor.txt, which lists the pkg_resources snapshot pip vendors; pip does not ship or import
+# setuptools.package_index. Remove this entry when pip's vendor.txt moves past setuptools 78.1.1.
+CVE-2025-47273
