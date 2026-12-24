@@ -6,3 +6,5 @@ __pycache__
 .env*
 eval
 tests
+frontend/node_modules
+frontend/dist

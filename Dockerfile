@@ -1,3 +1,12 @@
+# ---- stage 1: build the React + TypeScript UI ------------------------------------------
+FROM node:22-alpine AS ui
+WORKDIR /ui
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
+# ---- stage 2: API + OCR engine, serving the built UI ------------------------------------
 FROM python:3.11-slim
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 CABINETSIGHT_DATA=/data EASYOCR_MODULE_PATH=/opt/easyocr
 RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr libgl1 libglib2.0-0 \
@@ -10,9 +19,9 @@ RUN pip install --extra-index-url https://download.pytorch.org/whl/cpu torch tor
 # Bake OCR model weights into the image so the running container needs no internet (NFR-07/08)
 RUN python -c "import easyocr; easyocr.Reader(['en'], gpu=False)"
 COPY backend backend
-COPY src src
 COPY assets assets
-COPY index.html run.py ./
+COPY run.py ./
+COPY --from=ui /ui/dist frontend/dist
 RUN useradd -r -u 10001 app && mkdir /data && chown app /data /opt/easyocr
 USER app
 EXPOSE 8000

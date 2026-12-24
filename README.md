@@ -10,7 +10,9 @@ Design rule from the PRD: *never a false FAIL* — when unsure, it abstains and 
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt          # first OCR run downloads EasyOCR weights once (~100 MB); offline afterwards
 sudo apt-get install tesseract-ocr        # optional OCR fallback
+npm --prefix frontend ci && npm --prefix frontend run build   # builds the React + TypeScript UI
 python run.py                             # http://127.0.0.1:8000
+# UI development with hot reload: python run.py  +  npm --prefix frontend run dev  (http://localhost:5173)
 ```
 Click **Try a sample cabinet** for an instant run-through using the bundled sample set, or upload your own photo (+ GA PDF, label/wire lists).
 
@@ -20,7 +22,7 @@ Click **Try a sample cabinet** for an instant run-through using the bundled samp
 cp .env.example .env && $EDITOR .env      # set POSTGRES_PASSWORD
 docker compose up --build                 # http://localhost:8080  (nginx → api → postgres)
 ```
-The image is CPU-only, runs as a non-root user and has the OCR weights baked in, so the running container needs no internet.
+The image builds the UI in a Node stage, is CPU-only, runs as a non-root user and has the OCR weights baked in, so the running container needs no internet.
 
 ## What is implemented
 
@@ -39,7 +41,7 @@ The image is CPU-only, runs as a non-root user and has the OCR weights baked in,
 | Conservative / balanced profiles; upload validation; CSP + security headers; fully offline UI | ✅ |
 | Eval harness with fault planting and a zero-false-alarm gate | ✅ `python -m eval.run_eval --quick` |
 | Docker Compose, nginx, CI (pytest, precision gate, gitleaks, pip-audit, Trivy, SBOM) | ✅ |
-| React + TypeScript front end | ❌ the UI is dependency-free vanilla JS (the PRD's listed fallback) |
+| React + TypeScript + Vite front end (light, minimal, animated) | ✅ `frontend/` |
 | YOLO device detector | ❌ not used at inference; devices are found by classical CV + OCR. `requirements-train.txt` is kept for future training only |
 
 ### Measured on the synthetic harness (`--quick`, 18 cabinets/variants)
