@@ -79,3 +79,17 @@ def test_glare_never_produces_missing_fail(spec):
     """Regression: a glare patch used to hide a device and yield a false 'Missing' FAIL."""
     run = R.create_run(files_for(spec, Faults(glare=True)), [], "g", None, "conservative", None)
     assert not [r for r in run["results"] if r["verdict"] == "FAIL"]
+
+
+def test_wrong_drawing_never_produces_fail(spec):
+    """Regression (real HF photos + unrelated GA): a photo that doesn't show the drawing's cabinet must not yield FAILs."""
+    import cv2
+    import numpy as np
+    img = np.full((900, 1200, 3), 200, np.uint8)
+    cv2.putText(img, "SOMETHING ELSE", (200, 300), cv2.FONT_HERSHEY_SIMPLEX, 2, (30, 30, 30), 3)
+    cv2.rectangle(img, (150, 400), (450, 600), (120, 120, 120), -1)
+    ok, buf = cv2.imencode(".jpg", img)
+    files = files_for(spec, Faults())
+    files["photo"] = ("other.jpg", buf.tobytes())
+    run = R.create_run(files, [], "x", None, "conservative", None)
+    assert not [r for r in run["results"] if r["verdict"] == "FAIL"]

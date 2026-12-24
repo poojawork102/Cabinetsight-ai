@@ -22,3 +22,10 @@ def test_rejects_oversize(monkeypatch):
     monkeypatch.setattr(uploads, "MAX_UPLOAD_MB", 0)
     with pytest.raises(UploadError):
         validate("photo", "x.jpg", b"\xff\xd8\xff" + b"0" * 10)
+
+
+def test_webp_photo_accepted():
+    import cv2
+    import numpy as np
+    ok, buf = cv2.imencode(".webp", np.full((64, 64, 3), 128, np.uint8))
+    assert ok and validate("photo", "p.webp", buf.tobytes()) == "webp"

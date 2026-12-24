@@ -24,6 +24,8 @@ def sniff(data: bytes) -> str:
         return "jpeg"
     if data[:8] == b"\x89PNG\r\n\x1a\n":
         return "png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
     if data[:4] == b"%PDF":
         return "pdf"
     if data[:4] == b"PK\x03\x04":
@@ -42,7 +44,7 @@ def sniff(data: bytes) -> str:
 
 
 ALLOWED = {
-    "photo": {"jpeg", "png"}, "closeup": {"jpeg", "png"}, "ga": {"pdf", "jpeg", "png"},
+    "photo": {"jpeg", "png", "webp"}, "closeup": {"jpeg", "png", "webp"}, "ga": {"pdf", "jpeg", "png", "webp"},
     "wire_list": {"xlsx", "text"}, "label_list": {"xlsx", "text"}, "checklist": {"xlsx", "text"},
 }
 
