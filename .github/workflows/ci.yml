@@ -148,4 +148,13 @@ jobs:
         if: failure()
         run: docker logs cs | tail -100
       - name: Image scan - Trivy (blocks on HIGH/CRITICAL with a fix)
-        run: docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress cabinetsight:ci
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/out" aquasec/trivy:latest image \
+            --severity HIGH,CRITICAL --ignore-unfixed --no-progress --format json --output /out/trivy-image.json cabinetsight:ci
+          jq -r '.Results[]? | .Target as $t | .Vulnerabilities[]? | "\(.Severity) \(.VulnerabilityID) \(.PkgName) \(.InstalledVersion) -> \(.FixedVersion)  [\(.PkgPath // $t)]"' trivy-image.json | tee trivy-findings.txt
+          test ! -s trivy-findings.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trivy-image
+          path: trivy-image.json
