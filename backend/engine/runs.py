@@ -7,20 +7,21 @@ import shutil
 import threading
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-from .. import db
+from .. import config, db
 from ..config import DATA_DIR, PROFILES, VERSION, get_profile
 from ..cv.ocr_engine import get_engine
-from ..models.schemas import CheckResult, Evidence, InputRecord, InspectionRun, Reason, Verdict
+from ..models.schemas import CheckResult, InputRecord, InspectionRun, Reason, Verdict
 from ..parsers.ga import parse_ga
-from ..parsers.lists import map_row_to_check, parse_checklist, parse_label_list, parse_wire_list
+from ..parsers.lists import map_row_to_check, parse_checklist, parse_label_list, parse_wire_list, read_table
 from ..plugins.registry import Registry
 from ..report import evidence as ev
+from . import energy
 from .context import InspectionContext
 from .register import register
 from .uploads import UploadError, sha256, validate
@@ -57,7 +58,7 @@ def _decode(data: bytes, name: str) -> np.ndarray:
 
 def _closeup_block(filename: str, wires: list[dict], labels: list[dict]) -> str:
     stem = Path(filename).stem.upper().replace(" ", "")
-    cands = {w["ferrule"].upper().split("-")[0] for w in wires if w.get("ferrule")} | {l["label"].upper() for l in labels}
+    cands = {w["ferrule"].upper().split("-")[0] for w in wires if w.get("ferrule")} | {lab["label"].upper() for lab in labels}
     for c in sorted(cands, key=len, reverse=True):
         if c and stem.startswith(c):
             return c
@@ -75,7 +76,17 @@ def _guard(results: list[CheckResult]) -> None:
 
 def create_run(files: dict[str, tuple[str, bytes]], closeups: list[tuple[str, bytes]] | None = None, project: str = "Control cabinet QC",
                checks: list[str] | None = None, profile: str = "conservative", t_ocr: float | None = None,
-               parent: dict | None = None, mode: str = "CV Analysis", persist: bool = True) -> dict:
+               parent: dict | None = None, mode: str = "CV Analysis", persist: bool = True,
+               mappings: dict[str, dict] | None = None) -> dict:
+    en_tracker = energy.Tracker()
+    try:
+        return _create_run(files, closeups, project, checks, profile, t_ocr, parent, mode, persist, mappings, en_tracker)
+    except BaseException:
+        en_tracker.stop()                   # never leave the sampler thread running after a failed run
+        raise
+
+
+def _create_run(files, closeups, project, checks, profile, t_ocr, parent, mode, persist, mappings, en_tracker) -> dict:
     t_total = time.perf_counter()
     closeups = closeups or []
     kinds = {}
@@ -87,36 +98,45 @@ def create_run(files: dict[str, tuple[str, bytes]], closeups: list[tuple[str, by
         raise UploadError("A cabinet photo is required")
     prof = get_profile(profile, t_ocr)
     reg = registry()
-    run_id = f"CS-{datetime.now(timezone.utc).strftime('%y%m%d')}-{uuid.uuid4().hex[:4].upper()}"
+    run_id = f"CS-{datetime.now(UTC).strftime('%y%m%d')}-{uuid.uuid4().hex[:4].upper()}"
     rdir = run_dir(run_id)
     (rdir / "inputs").mkdir(parents=True, exist_ok=True)
     inputs = []
     for role, (fn, data) in list(files.items()) + [("closeup", c) for c in closeups]:
         safe = f"{role}_{Path(fn or role).name}"
         (rdir / "inputs" / safe).write_bytes(data)
-        inputs.append(InputRecord(role=role, filename=fn or role, sha256=sha256(data), bytes=len(data)))
+        inputs.append(InputRecord(role=role, filename=fn or role, sha256=sha256(data), bytes=len(data),
+                                  uploaded_at=datetime.now(UTC).isoformat()))
     timings: dict = {}
     notes: list[str] = []
 
     t0 = time.perf_counter()
     photo = _decode(files["photo"][1], files["photo"][0])
-    ga = labels = wires = checklist = None
+    ga = checklist = None
     try:
         ga = parse_ga(files["ga"][1], files["ga"][0]) if "ga" in files else None
-        pl = parse_label_list(files["label_list"][1], files["label_list"][0]) if "label_list" in files else None
-        pw = parse_wire_list(files["wire_list"][1], files["wire_list"][0]) if "wire_list" in files else None
-        checklist = parse_checklist(files["checklist"][1], files["checklist"][0]) if "checklist" in files else None
+        mappings = mappings or {}
+        pl = parse_label_list(files["label_list"][1], files["label_list"][0], mappings.get("label_list")) if "label_list" in files else None
+        pw = parse_wire_list(files["wire_list"][1], files["wire_list"][0], mappings.get("wire_list")) if "wire_list" in files else None
+        checklist = parse_checklist(files["checklist"][1], files["checklist"][0], mappings.get("checklist")) if "checklist" in files else None
     except UploadError:
         raise
     except Exception as exc:  # noqa: BLE001
         raise UploadError(f"Could not parse an input file: {exc}") from exc
-    for name, p in (("label list", pl), ("wire list", pw)):
+    for kind, name, p in (("label_list", "label list", pl), ("wire_list", "wire list", pw), ("checklist", "checklist", checklist)):
         if p is not None:
-            if p.mapping_confidence < 0.6:
-                notes.append(f"The {name} column mapping is uncertain ({p.mapping_confidence:.0%}); mapped: {p.mapping}")
+            if p.mapping_source == "user":                     # remember a confirmed mapping for the next file with these headers
+                from ..parsers import mapping as _map
+                _map.save(kind, read_table(files[kind][1], files[kind][0]).headers, p.mapping)
+                notes.append(f"The {name} column mapping was confirmed by the user and saved for reuse.")
+            elif p.mapping_confidence < config.MAPPING_CONFIRM_THRESHOLD and p.mapping_source == "auto":
+                notes.append(f"The {name} column mapping was not confirmed and is uncertain ({p.mapping_confidence:.0%}); mapped: {p.mapping}")
             notes += [f"{name}: {s}" for s in p.skipped]
     if ga is not None and ga.parse_confidence != "HIGH":
         notes.append(f"GA drawing parse confidence is {ga.parse_confidence} ({ga.source}); results depending on it are less certain")
+    if ga is not None and (ga.unparsed or ga.other_text):
+        items = ga.unparsed + ga.other_text
+        notes.append(f"UNPARSED drawing text ({len(items)} item(s), not used for any check - review): " + "; ".join(items[:8]) + (" …" if len(items) > 8 else ""))
     timings["parse"] = round(time.perf_counter() - t0, 2)
 
     eng = get_engine()
@@ -134,6 +154,7 @@ def create_run(files: dict[str, tuple[str, bytes]], closeups: list[tuple[str, by
         t0 = time.perf_counter()
         entries = reg.select(checks)
         results = reg.run(entries, ctx)
+        timings["checks"] = dict(ctx.cache.get("check_seconds", {}))
     timings["match"] = round(time.perf_counter() - t0, 2)
 
     # organiser checklist template: every row maps to a plug-in or is NOT_AUTOMATED (FR-16)
@@ -157,11 +178,11 @@ def create_run(files: dict[str, tuple[str, bytes]], closeups: list[tuple[str, by
     for r in results:
         r.finalize()
     cv2.imwrite(str(rdir / "annotated.jpg"), ev.annotate(img, results), [cv2.IMWRITE_JPEG_QUALITY, 90])
-    timings["evidence"] = round(time.perf_counter() - t0, 2)
+    timings["evidence"] = timings["report"] = round(time.perf_counter() - t0, 2)
 
     q = ctx.perception.quality
     reg_res = ctx.cache.get("registration")
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     run = InspectionRun(
         run_id=run_id, parent_run_id=parent["run_id"] if parent else None, project=project, created_at=now, inputs=inputs,
         config_profile=prof.name, thresholds={k: v for k, v in vars(prof).items() if k not in ("extra", "name")},
@@ -171,7 +192,8 @@ def create_run(files: dict[str, tuple[str, bytes]], closeups: list[tuple[str, by
                     "sharpness": round(q.sharpness, 1), "brightness": round(q.brightness, 1), "glare": round(q.glare, 4),
                     "blurred": q.blurred, "quality_notes": q.notes, "coverage": ctx.assignment().coverage if ctx.ga or ctx.labels else None,
                     "rails": ga.rails if ga else None, "ga_parse": ga.parse_confidence if ga else None,
-                    "ga_unparsed": ga.unparsed if ga else None},
+                    "ga_unparsed": ga.unparsed if ga else None,
+                    "ga_other_text": ga.other_text if ga else None},
         alignment_score=round(reg_res.score, 3) if reg_res else None,
         timestamp=now, photo_file=files["photo"][0], drawing=files.get("ga", ("", b""))[0] or None,
         wire_list=files.get("wire_list", ("", b""))[0] or None, label_list=files.get("label_list", ("", b""))[0] or None,
@@ -179,6 +201,7 @@ def create_run(files: dict[str, tuple[str, bytes]], closeups: list[tuple[str, by
         photo_url=f"/api/runs/{run_id}/photo")
     timings["total"] = round(time.perf_counter() - t_total, 2)
     payload = json.loads(run.model_dump_json())
+    payload["energy"] = en_tracker.stop()
     if persist:
         persist_run(payload)
     return payload

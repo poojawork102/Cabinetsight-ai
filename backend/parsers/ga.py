@@ -29,6 +29,7 @@ class GAParse:
     devices: list[GADevice] = field(default_factory=list)
     rails: list[list[str]] = field(default_factory=list)      # keys, left-to-right
     unparsed: list[str] = field(default_factory=list)
+    other_text: list[str] = field(default_factory=list)   # free drawing text outside any device box (FR-13: listed, never silently dropped)
     parse_confidence: str = "HIGH"
     raster: np.ndarray | None = None
     source: str = "vector"
@@ -105,6 +106,11 @@ def parse_ga_pdf(data: bytes) -> GAParse:
             devs.append(GADevice(text, text, [r.x0 / pw, r.y0 / ph, r.width / pw, r.height / ph]))
         else:
             parse.unparsed.append(" ".join(w[4] for _, w in inside))
+    leftover: dict[int, list] = {}
+    for i, w in enumerate(words):
+        if i not in used:
+            leftover.setdefault(round(w[1] / 4), []).append(w)
+    parse.other_text = [" ".join(w[4] for w in sorted(ws, key=lambda t: t[0])) for _, ws in sorted(leftover.items())]
     if not devs:                                  # drawing without boxes: strict tag-looking words only
         import re
         strict = re.compile(r"^[A-Z]{1,6}-?\d+[A-Z0-9\-]*$")

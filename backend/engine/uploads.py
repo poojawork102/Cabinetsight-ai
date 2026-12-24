@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 import hashlib
-import zipfile
 import io
+import zipfile
 
 from ..config import MAX_UPLOAD_MB
 

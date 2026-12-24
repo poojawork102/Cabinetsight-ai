@@ -80,6 +80,7 @@ class InputRecord(BaseModel):
     filename: str
     sha256: str
     bytes: int
+    uploaded_at: str = ""
 
 
 class InspectionRun(BaseModel):
@@ -98,6 +99,7 @@ class InspectionRun(BaseModel):
     results: list[CheckResult] = []
     notes: list[str] = []
     perception: dict = {}
+    energy: dict = {}
     mode: str = "CV Analysis"
     alignment_score: Optional[float] = None
     # --- convenience mirrors for the UI ---
@@ -116,3 +118,50 @@ class HealthResponse(BaseModel):
     version: str
     ocr_engine: Optional[str] = None
     model_hash: str = ""
+
+
+class RunSummary(BaseModel):
+    run_id: str
+    parent_run_id: Optional[str] = None
+    project: str
+    created_at: str
+    counts: dict[str, int] = {}
+    total: int = 0
+
+
+class RunList(BaseModel):
+    runs: list[RunSummary]
+
+
+class CheckInfo(BaseModel):
+    id: str
+    ui_key: str
+    name: str
+    version: str
+    requires: list[str] = []
+    enabled: bool
+
+
+class ChecksResponse(BaseModel):
+    checks: list[CheckInfo]
+    profiles: list[str]
+
+
+class SamplesResponse(BaseModel):
+    samples: list[str]
+
+
+class MappingField(BaseModel):
+    name: str
+    required: bool
+    header: Optional[str] = None
+
+
+class MappingPreview(BaseModel):
+    kind: str
+    headers: list[str]
+    source: str
+    confidence: float
+    needs_confirmation: bool
+    fields: list[MappingField]
+    sample: list[list[str]]

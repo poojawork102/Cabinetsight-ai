@@ -6,9 +6,10 @@ Each image has a mix of:
   - Degraded/small labels -> UNREADABLE
   - Colored wires for color checks
 """
+from pathlib import Path
+
 import cv2
 import numpy as np
-from pathlib import Path
 from openpyxl import Workbook
 
 ROOT = Path(__file__).parent.parent
@@ -195,10 +196,10 @@ def create_wire_excel(path, s):
 
 
 def create_ga_pdf(path, s):
+    from reportlab.lib.colors import HexColor
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.units import mm
     from reportlab.pdfgen import canvas as pdfcanvas
-    from reportlab.lib.colors import HexColor
 
     c = pdfcanvas.Canvas(str(path), pagesize=landscape(A4))
     w, h = landscape(A4)
@@ -273,8 +274,8 @@ def main():
 
     print(f"\n{'=' * 55}")
     print(f"Done! Files in: {OUT}")
-    print(f"Each set has clear + missing + degraded labels")
-    print(f"for a genuine mix of PASS / FAIL / UNREADABLE.")
+    print("Each set has clear + missing + degraded labels")
+    print("for a genuine mix of PASS / FAIL / UNREADABLE.")
 
 
 if __name__ == "__main__":

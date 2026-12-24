@@ -75,8 +75,8 @@ def deskew(image: np.ndarray, max_angle: float = 15.0) -> np.ndarray:
     if lines is None or len(lines) < 4:
         return image
     angles = []
-    for l in lines:
-        x1, y1, x2, y2 = l.flatten()
+    for ln in lines:
+        x1, y1, x2, y2 = ln.flatten()
         a = np.degrees(np.arctan2(y2 - y1, x2 - x1))
         a = (a + 90) % 180 - 90          # fold into [-90, 90): direction-independent
         if abs(a) <= max_angle:
@@ -149,6 +149,29 @@ def _reread_weak(image: np.ndarray, boxes: list[Box], engine) -> None:
                 b.text, b.text_conf = clean(t.text), t.conf
 
 
+def _iou(a: Box, b: Box) -> float:
+    x1, y1 = max(a.x, b.x), max(a.y, b.y)
+    x2, y2 = min(a.x + a.w, b.x + b.w), min(a.y + a.h, b.y + b.h)
+    inter = max(0, x2 - x1) * max(0, y2 - y1)
+    return inter / float(a.w * a.h + b.w * b.h - inter) if inter else 0.0
+
+
+def _plausible_boxes(boxes: list[Box]) -> list[Box]:
+    """Drop contours that cannot be devices: duplicates of a labelled box, and unlabelled blobs far larger/smaller than the
+    devices whose text we did read (wire bundles, ducts and plate edges produce such blobs in real panels)."""
+    ref = [b for b in boxes if b.text and b.text_conf >= 0.6]
+    keep: list[Box] = []
+    for b in sorted(boxes, key=lambda b: (-(1 if b.text else 0), -b.text_conf)):
+        if any(_iou(b, k) > 0.45 for k in keep):
+            continue                                  # nested/duplicate contour of a device we already have
+        if not b.text and len(ref) >= 2:
+            mh, mw = float(np.median([r.h for r in ref])), float(np.median([r.w for r in ref]))
+            if not (0.55 * mh <= b.h <= 1.5 * mh and 0.55 * mw <= b.w <= 1.5 * mw):
+                continue
+        keep.append(b)
+    return sorted(keep, key=lambda b: (b.y, b.x))
+
+
 def _classify_unread(image: np.ndarray, boxes: list[Box], min_sharp: float):
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     for b in boxes:
@@ -206,6 +229,7 @@ def perceive(photo: np.ndarray, min_sharpness: float = 60.0, engine: OCREngine |
     _assign_text(boxes, texts)
     if engine.available:
         _reread_weak(img, boxes, engine)
+    boxes = _plausible_boxes(boxes)
     _classify_unread(img, boxes, min_sharpness)
     rows = cluster_rows(boxes)
     return Perception(img, scale, texts, boxes, rows, q, engine)

@@ -1,57 +1,17 @@
-export type Verdict = 'PASS' | 'FAIL' | 'UNREADABLE' | 'CLOSED' | 'NOT_AUTOMATED';
+import type { components } from './api-types';
 
-export interface Evidence {
-  bbox_norm?: number[] | null;
-  snippet_path?: string | null;
-  before_snippet?: string | null;
-  confidence: number;
-}
-export interface Result {
-  result_id: string;
-  row_no: number;
-  check_id: string;
-  item: string;
-  check: string;
-  name: string;
-  expected: string;
-  found: string;
-  verdict: Verdict;
-  reason_code?: string | null;
-  confidence: number;
-  detail?: string | null;
-  action?: string | null;
-  evidence: Evidence;
-  box?: number[] | null; // [x, y, w, h] in percent of the photo
-}
-export interface Run {
-  run_id: string;
-  parent_run_id?: string | null;
-  project: string;
-  created_at: string;
-  config_profile: string;
-  checks_run: string[];
-  results: Result[];
-  notes: string[];
-  inputs: { role: string; filename: string; sha256: string; bytes: number }[];
-  thresholds: Record<string, unknown>;
-  plugin_versions: Record<string, string>;
-  model_hash: string;
-  timings: Record<string, number>;
-  perception: Record<string, unknown>;
-  photo_url?: string | null;
-}
-export interface RunSummary {
-  run_id: string;
-  parent_run_id?: string | null;
-  project: string;
-  created_at: string;
-  counts: Partial<Record<Verdict, number>>;
-  total: number;
-}
-export interface CheckInfo { id: string; ui_key: string; name: string; version: string; enabled: boolean; requires: string[] }
-export interface Health { status: string; version: string; ocr_engine: string | null; model_hash: string }
+// Types come from the FastAPI OpenAPI schema (npm run gen:api) so UI and backend share one contract (NFR-15).
+type S = components['schemas'];
+export type Run = S['InspectionRun'];
+export type Result = S['CheckResult'];
+export type Verdict = Result['verdict'];
+export type RunSummary = S['RunSummary'];
+export type CheckInfo = S['CheckInfo'];
+export type Health = S['HealthResponse'];
+export type MappingPreview = S['MappingPreview'];
 
 const BASE = '/api';
+export const isDemo = (id: string) => id === 'DEMO-REPLAY';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
@@ -75,6 +35,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   health: () => request<Health>('/health'),
   checks: () => request<{ checks: CheckInfo[]; profiles: string[] }>('/checks'),
+  previewList: (kind: string, file: File) => {
+    const fd = new FormData();
+    fd.set('kind', kind);
+    fd.set('file', file);
+    return request<MappingPreview>('/lists/preview', { method: 'POST', body: fd });
+  },
   createRun: (fd: FormData) => request<Run>('/runs', { method: 'POST', body: fd }),
   listRuns: () => request<{ runs: RunSummary[] }>('/runs'),
   getRun: (id: string) => request<Run>(`/runs/${id}`),
@@ -90,11 +56,16 @@ export const api = {
     fd.set('profile', profile);
     return request<Run>(`/samples/${id}/run`, { method: 'POST', body: fd });
   },
+  demo: async (): Promise<Run> => {
+    const res = await fetch('/demo/run.json');
+    if (!res.ok) throw new Error('The bundled demo data is not available.');
+    return res.json() as Promise<Run>;
+  },
   url: {
     xlsx: (id: string) => `${BASE}/runs/${id}/report.xlsx`,
     pdf: (id: string) => `${BASE}/runs/${id}/report.pdf`,
-    photo: (id: string) => `${BASE}/runs/${id}/photo`,
-    evidence: (id: string, name: string) => `${BASE}/runs/${id}/evidence/${name}.png`,
+    photo: (id: string) => (isDemo(id) ? '/demo/photo.jpg' : `${BASE}/runs/${id}/photo`),
+    evidence: (id: string, name: string) => (isDemo(id) ? `/demo/evidence/${name}.png` : `${BASE}/runs/${id}/evidence/${name}.png`),
   },
 };
 

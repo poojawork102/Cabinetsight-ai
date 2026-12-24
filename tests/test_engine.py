@@ -1,6 +1,5 @@
 """Core promise of the PRD: never a false FAIL; every FAIL carries evidence; one verdict per row."""
 import numpy as np
-import pytest
 
 from backend.engine import runs as R
 from backend.models.schemas import Reason, Verdict
@@ -84,7 +83,6 @@ def test_glare_never_produces_missing_fail(spec):
 def test_wrong_drawing_never_produces_fail(spec):
     """Regression (real HF photos + unrelated GA): a photo that doesn't show the drawing's cabinet must not yield FAILs."""
     import cv2
-    import numpy as np
     img = np.full((900, 1200, 3), 200, np.uint8)
     cv2.putText(img, "SOMETHING ELSE", (200, 300), cv2.FONT_HERSHEY_SIMPLEX, 2, (30, 30, 30), 3)
     cv2.rectangle(img, (150, 400), (450, 600), (120, 120, 120), -1)

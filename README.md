@@ -38,6 +38,7 @@ The image builds the UI in a Node stage, is CPU-only, runs as a non-root user an
 | Re-check as child run (FAIL→CLOSED with before/after), immutable run history | ✅ |
 | Excel (optionally into the organiser template) + PDF report with tool declaration | ✅ |
 | REST API `/api/runs`, `/runs/{id}`, `/recheck`, `report.xlsx|pdf`, `evidence/…`, `/checks`, `/health` | ✅ |
+| Column-mapping confirmation + reuse (FR-15), offline replay demo (FR-82), energy/time per run via CodeCarbon (NFR-13), OpenAPI-generated TS types (NFR-15) | ✅ |
 | Conservative / balanced profiles; upload validation; CSP + security headers; fully offline UI | ✅ |
 | Eval harness with fault planting and a zero-false-alarm gate | ✅ `python -m eval.run_eval --quick` |
 | Docker Compose, nginx, CI (pytest, precision gate, gitleaks, pip-audit, Trivy, SBOM) | ✅ |
@@ -58,6 +59,13 @@ because the engine abstains (UNREADABLE) rather than guess. Still synthetic - no
 ### Real-photo validation
 Synthetic runs now include phone-style degradation (perspective, sensor noise, JPEG artefacts, shadows, colour cast): still 0 false alarms.
 To score your own cabinets: `python -m eval.real_eval <folder>` (layout in the script header). Exit code 1 on any false alarm.
+
+Full requirement-by-requirement status (with the honest gaps): [`docs/PRD_TRACEABILITY.md`](docs/PRD_TRACEABILITY.md).
+
+## Pipeline (`.github/workflows/ci.yml`)
+`frontend` (typecheck, build, `npm audit`, JS SBOM) → `backend` (ruff, pytest, UI-vs-OpenAPI contract, zero-false-alarm gates on plain and realistic synthetic cabinets)
+and `security` (gitleaks, pip-audit, Python SBOM, Trivy) → `docker` (build image, start it, start it again on a network with no internet, run the browser E2E, Trivy image scan).
+Any high-severity finding or false alarm blocks the build.
 
 ## Capture guide
 Square-on, panel filling the frame, even light, no glare on labels. Add a close-up per terminal block to check ferrules; name the file after the block (`X3_closeup.jpg`).

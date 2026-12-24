@@ -86,7 +86,6 @@ def render_photo(spec: Spec, f: Faults | None = None) -> np.ndarray:
     swapped = {}
     for a, b in f.swap:
         swapped[a], swapped[b] = b, a
-    order_pos: dict[str, tuple[int, int]] = {t: (r, i) for r, rail in enumerate(spec.rails) for i, t in enumerate(rail)}
     for r, rail in enumerate(spec.rails):
         for i, tag in enumerate(rail):
             if tag in f.remove:

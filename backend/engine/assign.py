@@ -16,7 +16,7 @@ from scipy.optimize import linear_sum_assignment
 from ..config import Profile
 from ..cv.ocr_engine import TextDet
 from ..cv.perception import Box, Perception
-from .textutil import clean, is_tag, norm, sim
+from .textutil import clean, is_tag, sim
 
 CONFUSABLE_PAIRS = {frozenset(p) for p in ("0O", "1I", "1L", "IL", "2Z", "5S", "8B", "6G", "UV", "0D", "0Q", "CG")}
 
@@ -148,7 +148,6 @@ def assign(perc: Perception, expected: list[Expected], profile: Profile, ordered
     out.coverage = sum(1 for m in out.matches.values() if m.state == FOUND) / max(1, E)
 
     # ---- 2. slot attribution -------------------------------------------------------
-    anchor_keys = {m.exp.key for m in found}
     used_boxes = {id(m.box) for m in found if m.box is not None}
     partial_dets = {id(m.det): m for m in out.matches.values() if m.state == UNDECIDED and m.det is not None}
 
@@ -176,13 +175,11 @@ def assign(perc: Perception, expected: list[Expected], profile: Profile, ordered
 
     unmatched = [m for m in out.matches.values() if m.state == UNDECIDED]
     unk_items = [it for it in seq if it["kind"] == "unk"]
-    swapped_keys: set[str] = set()
     gaps: dict[tuple[int, int], dict] = {}
     if ordered and all(e.idx >= 0 for e in expected):
         anchors = [(p, it) for p, it in enumerate(seq) if it["kind"] == "anchor"]
         gi = [out.matches[it["key"]].exp.idx for _, it in anchors]
         keep = _lis_keep(gi)
-        swapped_keys = {anchors[i][1]["key"] for i in range(len(anchors)) if i not in keep}
         good = [(p, out.matches[it["key"]].exp.idx) for i, (p, it) in enumerate(anchors) if i in keep]
         for p, it in enumerate(seq):
             if it["kind"] != "unk":
@@ -244,7 +241,7 @@ def assign(perc: Perception, expected: list[Expected], profile: Profile, ordered
                 m.state, m.why = UNDECIDED, "OUT_OF_FRAME"
             else:
                 # a mid-quality partial read of this very tag is not "missing"
-                if m.det is not None and m.sim >= 0.5:
+                if m.det is not None and m.sim >= 0.75:
                     m.state, m.why = UNDECIDED, "LOW_OCR"
                 elif not _looks_empty(perc, _expected_region(m, out.matches, perc)):
                     m.state, m.why = UNDECIDED, "OCCLUDED"
@@ -283,7 +280,6 @@ def assign(perc: Perception, expected: list[Expected], profile: Profile, ordered
             exp_idx = [x.exp.idx for x in ms_photo]
             keep = _lis_keep(exp_idx)
             moved = [ms_photo[i].exp.key for i in range(len(ms_photo)) if i not in keep]
-            xs = [x.box or x for x in ms_photo]
             x0 = min((x.box.x if x.box else x.det.bbox[0]) for x in ms_photo)
             y0 = min((x.box.y if x.box else x.det.bbox[1]) for x in ms_photo)
             x1 = max((x.box.x + x.box.w if x.box else x.det.bbox[0] + x.det.bbox[2]) for x in ms_photo)
