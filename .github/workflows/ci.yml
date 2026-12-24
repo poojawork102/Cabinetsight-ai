@@ -152,7 +152,8 @@ jobs:
       - name: Image scan - Trivy (blocks on HIGH/CRITICAL with a fix)
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/out" aquasec/trivy:latest image \
-            --severity HIGH,CRITICAL --ignore-unfixed --no-progress --format json --output /out/trivy-image.json cabinetsight:ci
+            --severity HIGH,CRITICAL --ignore-unfixed --no-progress --list-all-pkgs --format json --output /out/trivy-image.json cabinetsight:ci
+          jq -r '.Results[]? | .Packages[]? | select(.Name=="setuptools") | "package setuptools \(.Version) at \(.FilePath // "?")"' trivy-image.json
           jq -r '.Results[]? | .Target as $t | .Vulnerabilities[]? | "\(.Severity) \(.VulnerabilityID) \(.PkgName) \(.InstalledVersion) -> \(.FixedVersion)  [\(.PkgPath // (.PkgIdentifier | tostring))]"' trivy-image.json | tee trivy-findings.txt
           test ! -s trivy-findings.txt
       - uses: actions/upload-artifact@v4
