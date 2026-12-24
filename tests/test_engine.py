@@ -93,3 +93,9 @@ def test_wrong_drawing_never_produces_fail(spec):
     files["photo"] = ("other.jpg", buf.tobytes())
     run = R.create_run(files, [], "x", None, "conservative", None)
     assert not [r for r in run["results"] if r["verdict"] == "FAIL"]
+
+
+def test_realistic_render_golden_has_no_fail(spec):
+    """Realistic styling (stickers, mixed fonts, ducts, wire clutter, phone degradation) must never yield a FAIL on a correct build."""
+    run = R.create_run(files_for(spec, Faults(real=True, persp=0.04, noise=6, jpeg=55, shadow=True, cast=0.08, tilt=3)), [], "r", None, "conservative", None)
+    assert not [r for r in run["results"] if r["verdict"] == "FAIL"]

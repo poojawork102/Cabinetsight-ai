@@ -20,6 +20,8 @@ from .plant_faults import variants
 from .synth import Faults, files_for, make_spec, truth_for
 
 AUG = {"tilt+6": Faults(tilt=6), "tilt-8": Faults(tilt=-8), "blur": Faults(blur=1.4), "dark": Faults(dark=0.55), "glare": Faults(glare=True),
+       "real": Faults(real=True),
+       "real+phone": Faults(real=True, persp=0.04, noise=6, jpeg=55, shadow=True, cast=0.08, tilt=3),
        "phone": Faults(persp=0.04, noise=6, jpeg=55, shadow=True, cast=0.08, tilt=3),
        "phone_harsh": Faults(persp=0.07, noise=12, jpeg=35, shadow=True, cast=0.15, blur=0.8, tilt=-5)}
 
@@ -28,6 +30,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--json")
+    ap.add_argument("--real", action="store_true", help="render every case in the realistic style")
     ap.add_argument("--cabinets", type=int, default=None)
     a = ap.parse_args(argv)
     os.environ.setdefault("CABINETSIGHT_DATA", tempfile.mkdtemp(prefix="cs-eval-"))
@@ -46,6 +49,9 @@ def main(argv=None) -> int:
             cases.append((f"cab{seed}:golden+{k}", spec, f))
         for k, f in variants(spec).items():
             cases.append((f"cab{seed}:{k}", spec, f))
+    if a.real:
+        from dataclasses import replace
+        cases = [(lb, sp, replace(f, real=True)) for lb, sp, f in cases]
     t_start = time.time()
     for label, spec, f in cases:
         files = files_for(spec, f)
@@ -61,7 +67,7 @@ def main(argv=None) -> int:
             cc = per_check[r["check_id"]]
             cc[v] += 1
             exp = truth.get(key)
-            if not faulty and not (f.tilt or f.blur or f.dark != 1 or f.glare or f.persp or f.noise or f.jpeg or f.shadow or f.cast):
+            if not faulty and not (f.tilt or f.blur or f.dark != 1 or f.glare or f.real or f.persp or f.noise or f.jpeg or f.shadow or f.cast):
                 stats["golden_items"] += 1
                 stats["golden_unreadable"] += v == "UNREADABLE"
             if v == "FAIL":
