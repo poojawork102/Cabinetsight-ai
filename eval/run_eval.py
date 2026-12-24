@@ -39,6 +39,8 @@ def main(argv=None) -> int:
     aug = dict(list(AUG.items())[:2]) if a.quick else AUG
     stats = Counter()
     per_check: dict[str, Counter] = defaultdict(Counter)
+    check_tp, check_fp, check_fn = Counter(), Counter(), Counter()
+    check_time: dict[str, list[float]] = defaultdict(list)
     times = defaultdict(list)
     false_alarms, missed = [], []
     cases = []
@@ -61,6 +63,8 @@ def main(argv=None) -> int:
         times["run"].append(dt)
         truth = truth_for(spec, f)
         faulty = f.any_fault()
+        for cid, sec in (run.get("timings", {}).get("checks") or {}).items():
+            check_time[cid].append(sec)
         for r in run["results"]:
             key = (r["check_id"], r["item"])
             v = r["verdict"]
@@ -73,22 +77,29 @@ def main(argv=None) -> int:
             if v == "FAIL":
                 if exp == "FAIL":
                     stats["TP"] += 1
+                    check_tp[r["check_id"]] += 1
                 else:
                     stats["FP"] += 1
+                    check_fp[r["check_id"]] += 1
                     false_alarms.append((label, r["check_id"], r["name"], r["found"], r.get("reason_code")))
             elif exp == "FAIL":
                 stats["FN"] += 1
+                check_fn[r["check_id"]] += 1
                 missed.append((label, r["check_id"], r["name"], v))
         for key, exp in truth.items():
             if exp == "FAIL" and not any((x["check_id"], x["item"]) == key for x in run["results"]):
                 stats["FN"] += 1
+                check_fn[key[0]] += 1
                 missed.append((label, key[0], key[1], "no row"))
     tp, fp, fn = stats["TP"], stats["FP"], stats["FN"]
     rep = {"cases": len(cases), "TP": tp, "FP": fp, "FN": fn,
            "fail_precision": (tp / (tp + fp)) if tp + fp else 1.0, "fault_recall": (tp / (tp + fn)) if tp + fn else 1.0,
            "unreadable_rate_on_golden": stats["golden_unreadable"] / max(1, stats["golden_items"]),
            "run_seconds_mean": sum(times["run"]) / len(times["run"]), "run_seconds_max": max(times["run"]),
-           "per_check": {k: dict(v) for k, v in per_check.items()}, "false_alarms": false_alarms, "missed": missed[:40],
+           "per_check": {k: dict(v) for k, v in per_check.items()},
+           "per_check_metrics": {k: {"TP": check_tp[k], "FP": check_fp[k], "FN": check_fn[k],
+                                      "unreadable_rate": round(per_check[k]["UNREADABLE"] / max(1, sum(per_check[k].values())), 3),
+                                      "mean_seconds": round(sum(check_time[k]) / max(1, len(check_time[k])), 3)} for k in per_check}, "false_alarms": false_alarms, "missed": missed[:40],
            "wall_seconds": round(time.time() - t_start, 1)}
     print("=" * 64)
     print(f"CabinetSight evaluation - {len(cases)} cabinets/variants")
@@ -98,8 +109,9 @@ def main(argv=None) -> int:
     print(f"Fault recall        : {rep['fault_recall']:.1%}   (target >= 80%)")
     print(f"UNREADABLE on golden: {rep['unreadable_rate_on_golden']:.1%}   (target <= 20%)")
     print(f"Run time mean / max : {rep['run_seconds_mean']:.1f}s / {rep['run_seconds_max']:.1f}s   (target <= 60s CPU)")
-    for k, v in rep["per_check"].items():
-        print(f"  {k:12s} {dict(v)}")
+    print(f"  {'check':12s} {'TP':>4s} {'FP':>4s} {'FN':>4s} {'UNREAD%':>8s} {'sec/run':>8s}")
+    for k, m in rep["per_check_metrics"].items():
+        print(f"  {k:12s} {m['TP']:4d} {m['FP']:4d} {m['FN']:4d} {m['unreadable_rate']:8.1%} {m['mean_seconds']:8.2f}")
     for fa in false_alarms:
         print("FALSE ALARM:", fa)
     for m in missed[:15]:

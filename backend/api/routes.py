@@ -1,18 +1,19 @@
 """REST API (PRD 9.1): /runs, /runs/{id}, /runs/{id}/recheck, reports, evidence, /checks, /health."""
 from __future__ import annotations
 
+import json
 import re
-from pathlib import Path
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse
 
 from .. import db
-from ..config import DATA_DIR, MAX_UPLOAD_MB, ROOT, VERSION
+from ..config import MAX_UPLOAD_MB, ROOT, VERSION
 from ..cv.ocr_engine import get_engine
 from ..engine import runs as R
 from ..engine.uploads import UploadError
-from ..models.schemas import HealthResponse
+from ..models.schemas import ChecksResponse, HealthResponse, InspectionRun, MappingPreview, RunList, SamplesResponse
+from ..parsers import mapping
 
 router = APIRouter()
 RUN_RE = re.compile(r"^CS-\d{6}-[A-F0-9]{4}$")
@@ -50,12 +51,12 @@ def health():
     return HealthResponse(version=VERSION, ocr_engine=eng.version if eng.available else None, model_hash=R.model_hash("conservative"))
 
 
-@router.get("/checks")
+@router.get("/checks", response_model=ChecksResponse)
 def checks():
     return {"checks": R.registry().describe(), "profiles": ["conservative", "balanced"]}
 
 
-@router.post("/runs")
+@router.post("/runs", response_model=InspectionRun)
 def create_run(
     photo: UploadFile = File(..., description="Cabinet photo (JPG/PNG)"),
     ga: UploadFile | None = File(None, description="GA drawing (PDF)"),
@@ -68,6 +69,9 @@ def create_run(
     checks: str = Form(""),
     profile: str = Form("conservative"),
     confidence_threshold: float | None = Form(None),
+    mapping_label_list: str = Form(""),
+    mapping_wire_list: str = Form(""),
+    mapping_checklist: str = Form(""),
 ):
     files = {}
     for role, f in (("photo", photo), ("ga", ga or reference), ("wire_list", wire_list), ("label_list", label_list), ("checklist", checklist)):
@@ -76,23 +80,41 @@ def create_run(
             files[role] = r
     cu = [c for c in (_read(f) for f in closeups) if c]
     try:
+        maps = {k: json.loads(v) for k, v in (("label_list", mapping_label_list), ("wire_list", mapping_wire_list), ("checklist", mapping_checklist)) if v.strip()}
+    except ValueError:
+        raise HTTPException(400, "Column mapping must be a JSON object of field -> column header") from None
+    try:
         return R.create_run(files, cu, project_name.strip() or "Control cabinet QC", [c for c in checks.split(",") if c.strip()] or None,
-                            profile, confidence_threshold)
+                            profile, confidence_threshold, mappings=maps or None)
     except Exception as e:  # noqa: BLE001
         _fail(e)
 
 
-@router.get("/runs")
+@router.post("/lists/preview", response_model=MappingPreview)
+def preview_list(kind: str = Form(...), file: UploadFile = File(...)):
+    """Auto-mapped columns for a wire/label/checklist file so the UI can ask the user to confirm a weak mapping (FR-15)."""
+    r = _read(file)
+    if not r:
+        raise HTTPException(400, "A file is required")
+    try:
+        from ..engine.uploads import validate
+        validate(kind, r[0], r[1])
+        return mapping.preview(kind, r[1], r[0])
+    except Exception as e:  # noqa: BLE001
+        _fail(e)
+
+
+@router.get("/runs", response_model=RunList)
 def list_runs(limit: int = 100):
     return {"runs": db.list_runs(max(1, min(limit, 500)))}
 
 
-@router.get("/runs/{run_id}")
+@router.get("/runs/{run_id}", response_model=InspectionRun)
 def get_run(run_id: str):
     return _run_or_404(run_id)
 
 
-@router.post("/runs/{run_id}/recheck")
+@router.post("/runs/{run_id}/recheck", response_model=InspectionRun)
 def recheck(run_id: str, photo: UploadFile = File(...), closeups: list[UploadFile] = File(default=[])):
     parent = _run_or_404(run_id)
     p = _read(photo)
@@ -149,12 +171,12 @@ def _samples():
     return out
 
 
-@router.get("/samples")
+@router.get("/samples", response_model=SamplesResponse)
 def samples():
     return {"samples": _samples()}
 
 
-@router.post("/samples/{sample_id}/run")
+@router.post("/samples/{sample_id}/run", response_model=InspectionRun)
 def run_sample(sample_id: str, checks: str = Form(""), profile: str = Form("conservative")):
     if sample_id not in _samples():
         raise HTTPException(404, "Unknown sample")

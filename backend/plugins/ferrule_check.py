@@ -27,10 +27,28 @@ class FerruleCheck:
         reads = [(clean(t.text), t.conf, t.bbox, None) for t in p.texts if is_tag(t.text)]
         eng = ctx.ocr
         if eng.available:
-            for b in find_device_boxes(p.image, 0.0002, 0.003):
-                for t in eng.read_region(p.image, b.bbox, pad=4, min_height=96):
-                    if is_tag(t.text):
-                        reads.append((clean(t.text), t.conf, b.bbox, None))
+            wanted = [clean(w["ferrule"]) for w in ctx.wires if w.get("ferrule")]
+            prof = ctx.profile
+
+            def unresolved() -> list[str]:
+                return [f for f in wanted if not any(sim(f, t) >= prof.t_match and c >= prof.t_ferrule for t, c, _b, _s in reads)]
+
+            todo = unresolved()
+            if todo:                                    # only sweep small boxes when the full-photo read left ferrules open
+                from ..cv.perception import _iou
+                cands = sorted(find_device_boxes(p.image, 0.0002, 0.003), key=lambda b: -b.w * b.h)
+                chosen: list = []
+                for b in cands:
+                    if len(chosen) >= 14:
+                        break
+                    if not any(_iou(b, k) > 0.3 for k in chosen):
+                        chosen.append(b)
+                for b in chosen:
+                    for t in eng.read_region(p.image, b.bbox, pad=4, min_height=96):
+                        if is_tag(t.text):
+                            reads.append((clean(t.text), t.conf, b.bbox, None))
+                    if not unresolved():
+                        break
             for blk, img in ctx.closeups.items():
                 for t in eng.read_tiled(img):
                     if is_tag(t.text):

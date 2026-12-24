@@ -24,7 +24,7 @@ def test_run_lifecycle_and_reports(client, spec):
     rid = run["run_id"]
     assert client.get(f"/api/runs/{rid}").json()["run_id"] == rid
     assert any(x["run_id"] == rid for x in client.get("/api/runs").json()["runs"])
-    for path, ct in ((f"report.xlsx", "spreadsheet"), ("report.pdf", "pdf"), ("photo", "image"), ("annotated", "image")):
+    for path, ct in (("report.xlsx", "spreadsheet"), ("report.pdf", "pdf"), ("photo", "image"), ("annotated", "image")):
         resp = client.get(f"/api/runs/{rid}/{path}")
         assert resp.status_code == 200 and ct in resp.headers["content-type"], path
     assert client.get(f"/api/runs/{rid}/report.pdf").content[:4] == b"%PDF"

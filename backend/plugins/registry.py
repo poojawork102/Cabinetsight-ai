@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib
+import time
 import traceback
 from dataclasses import dataclass
 
@@ -20,6 +21,15 @@ class Entry:
     params: dict
 
 
+def _find_check(mod):
+    """Registry line without `cls`: use the one class in the module that follows the QCCheck contract (id/name/version/run)."""
+    found = [v for v in vars(mod).values() if isinstance(v, type) and v.__module__ == mod.__name__
+             and all(hasattr(v, a) for a in ("id", "name", "version", "run"))]
+    if len(found) != 1:
+        raise ValueError(f"{mod.__name__}: expected exactly one QCCheck class, found {len(found)}; add `cls:` to the registry line")
+    return found[0]
+
+
 class Registry:
     def __init__(self, path=CHECKS_YAML):
         self.path = path
@@ -31,7 +41,7 @@ class Registry:
         self.entries = []
         for c in cfg.get("checks", []):
             mod = importlib.import_module(c["module"])
-            inst = getattr(mod, c["cls"])()
+            inst = getattr(mod, c["cls"])() if c.get("cls") else _find_check(mod)()
             self.entries.append(Entry(c["id"], c.get("ui", c["id"]), bool(c.get("enabled", True)), inst, c.get("params", {})))
 
     def describe(self) -> list[dict]:
@@ -50,6 +60,7 @@ class Registry:
     def run(self, entries: list[Entry], ctx) -> list[CheckResult]:
         out: list[CheckResult] = []
         for e in entries:
+            t0 = time.perf_counter()
             try:
                 ctx.options.update(e.params)
                 out.extend(e.instance.run(ctx))
@@ -60,4 +71,6 @@ class Registry:
                                        detail=f"{type(exc).__name__}: {exc}", action="Retry; if it persists report this run id.",
                                        evidence=Evidence()))
                 ctx.cache.setdefault("errors", []).append(tb)
+            finally:
+                ctx.cache.setdefault("check_seconds", {})[e.id] = round(time.perf_counter() - t0, 3)
         return out

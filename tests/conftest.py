@@ -26,6 +26,7 @@ def golden_run(spec):
 @pytest.fixture(scope="session")
 def client():
     from fastapi.testclient import TestClient
+
     from backend.main import app
     with TestClient(app) as c:
         yield c

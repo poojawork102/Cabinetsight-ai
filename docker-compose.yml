@@ -1,3 +1,4 @@
+# One command, fully offline once built:  cp .env.example .env && docker compose up --build   ->  http://localhost:8080
 services:
   api:
     build: .
@@ -5,7 +6,14 @@ services:
       DATABASE_URL: postgresql+psycopg2://cabinetsight:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/cabinetsight
       CABINETSIGHT_DATA: /data
     volumes: [ "cs_data:/data" ]
-    depends_on: [ db ]
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: [ "CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health')" ]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
     restart: unless-stopped
   db:
     image: postgres:16-alpine
@@ -14,11 +22,17 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: cabinetsight
     volumes: [ "cs_pg:/var/lib/postgresql/data" ]
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U cabinetsight -d cabinetsight" ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
     restart: unless-stopped
   nginx:
     image: nginx:1.27-alpine
     ports: [ "8080:80" ]
     volumes: [ "./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro" ]
-    depends_on: [ api ]
+    depends_on:
+      api: { condition: service_healthy }
     restart: unless-stopped
 volumes: { cs_data: {}, cs_pg: {} }

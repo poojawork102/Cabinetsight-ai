@@ -35,6 +35,26 @@ class Parsed:
     mapping: dict = field(default_factory=dict)      # canonical -> source header
     mapping_confidence: float = 1.0
     skipped: list[str] = field(default_factory=list)  # rows we could not use (listed, never dropped silently)
+    mapping_source: str = "auto"                       # auto | saved | user
+
+
+SPECS = {"label_list": LABEL_COLUMNS, "wire_list": WIRE_COLUMNS, "checklist": CHECKLIST_COLUMNS}
+REQUIRED = {"label_list": "label", "wire_list": "wire_id", "checklist": "item"}
+
+
+def resolve_mapping(kind: str, headers: list[str], override: dict | None = None) -> tuple[dict, float, str]:
+    """user-confirmed mapping > saved mapping for these headers > fuzzy auto-map (FR-14/15)."""
+    from . import mapping as store
+    if override:
+        bad = [h for h in override.values() if h not in headers]
+        if bad:
+            raise ValueError(f"mapping refers to columns that are not in the file: {', '.join(bad)}")
+        return dict(override), 1.0, "user"
+    saved = store.load(kind, headers)
+    if saved:
+        return saved, 1.0, "saved"
+    m, c = automap(headers, SPECS[kind])
+    return m, c, "auto"
 
 
 def read_table(data: bytes, filename: str) -> Table:
@@ -74,7 +94,7 @@ def automap(headers: list[str], spec: dict[str, list[str]]) -> tuple[dict, float
             mapping[canon] = headers[best_i]
             used.add(best_i)
             scores.append(best / 100)
-    conf = sum(scores) / len(spec) if spec else 0.0
+    conf = sum(scores) / len(scores) if scores else 0.0     # mean similarity of the columns we did map
     return mapping, round(conf, 3)
 
 
@@ -86,10 +106,10 @@ def _cell(row, headers, mapping, key):
     return row[i].strip() if i < len(row) else ""
 
 
-def parse_label_list(data: bytes, filename: str) -> Parsed:
+def parse_label_list(data: bytes, filename: str, mapping_override: dict | None = None) -> Parsed:
     t = read_table(data, filename)
-    mapping, conf = automap(t.headers, LABEL_COLUMNS)
-    out = Parsed(mapping=mapping, mapping_confidence=conf)
+    mapping, conf, src = resolve_mapping("label_list", t.headers, mapping_override)
+    out = Parsed(mapping=mapping, mapping_confidence=conf, mapping_source=src)
     if "label" not in mapping:
         raise ValueError(f"{filename}: cannot find a label column (headers: {', '.join(t.headers)})")
     for i, r in enumerate(t.rows, start=2):
@@ -102,10 +122,10 @@ def parse_label_list(data: bytes, filename: str) -> Parsed:
     return out
 
 
-def parse_wire_list(data: bytes, filename: str) -> Parsed:
+def parse_wire_list(data: bytes, filename: str, mapping_override: dict | None = None) -> Parsed:
     t = read_table(data, filename)
-    mapping, conf = automap(t.headers, WIRE_COLUMNS)
-    out = Parsed(mapping=mapping, mapping_confidence=conf)
+    mapping, conf, src = resolve_mapping("wire_list", t.headers, mapping_override)
+    out = Parsed(mapping=mapping, mapping_confidence=conf, mapping_source=src)
     if "wire_id" not in mapping:
         raise ValueError(f"{filename}: cannot find a wire id column (headers: {', '.join(t.headers)})")
     for i, r in enumerate(t.rows, start=2):
@@ -124,11 +144,11 @@ def parse_wire_list(data: bytes, filename: str) -> Parsed:
     return out
 
 
-def parse_checklist(data: bytes, filename: str) -> Parsed:
+def parse_checklist(data: bytes, filename: str, mapping_override: dict | None = None) -> Parsed:
     """Organiser checklist template (FR-04/16): every row is kept and mapped to a check or NOT_AUTOMATED."""
     t = read_table(data, filename)
-    mapping, conf = automap(t.headers, CHECKLIST_COLUMNS)
-    out = Parsed(mapping=mapping, mapping_confidence=conf)
+    mapping, conf, src = resolve_mapping("checklist", t.headers, mapping_override)
+    out = Parsed(mapping=mapping, mapping_confidence=conf, mapping_source=src)
     for i, r in enumerate(t.rows, start=2):
         item = _cell(r, t.headers, mapping, "item") or (r[0] if r else "")
         out.rows.append({"item": item, "type": _cell(r, t.headers, mapping, "type"), "row": i})

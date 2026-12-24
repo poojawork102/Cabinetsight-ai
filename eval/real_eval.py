@@ -13,9 +13,9 @@ from __future__ import annotations
 
 import argparse
 import csv
+import os
 import sys
 import tempfile
-import os
 from pathlib import Path
 
 ROLES = {"photo": "photo", "ga": "ga", "wire_list": "wire_list", "label_list": "label_list", "checklist": "checklist"}

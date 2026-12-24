@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useRef, useState } from 'react';
-import { api, type CheckInfo, type Run } from '../api';
+import { useEffect, useRef, useState } from 'react';
+import { api, type CheckInfo, type MappingPreview, type Run } from '../api';
 import { Button, Card, Spinner } from './ui';
 
 type Slot = 'photo' | 'ga' | 'label_list' | 'wire_list' | 'checklist' | 'closeups';
@@ -52,10 +52,29 @@ export default function NewInspection({ checks, onRun, onError, onInfo }: {
   const [files, setFiles] = useState<Record<Slot, File[]>>({ photo: [], ga: [], label_list: [], wire_list: [], checklist: [], closeups: [] });
   const [project, setProject] = useState('Control cabinet QC');
   const [profile, setProfile] = useState('conservative');
+  const [previews, setPreviews] = useState<Record<string, MappingPreview | null>>({});
+  const [mapped, setMapped] = useState<Record<string, Record<string, string>>>({});
+  const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
   const [picked, setPicked] = useState<Set<string> | null>(null);
   const [busy, setBusy] = useState<null | 'run' | 'sample'>(null);
   const [elapsed, setElapsed] = useState(0);
   const timer = useRef<number | undefined>(undefined);
+
+  const LISTS = ['label_list', 'wire_list', 'checklist'] as const;
+  useEffect(() => {
+    LISTS.forEach((k) => {
+      const f = files[k][0];
+      setConfirmed((c) => ({ ...c, [k]: false }));
+      if (!f) { setPreviews((p) => ({ ...p, [k]: null })); return; }
+      api.previewList(k, f).then((pv) => {
+        setPreviews((p) => ({ ...p, [k]: pv }));
+        setMapped((m) => ({ ...m, [k]: Object.fromEntries(pv.fields.filter((x) => x.header).map((x) => [x.name, x.header as string])) }));
+        setConfirmed((c) => ({ ...c, [k]: !pv.needs_confirmation }));
+      }).catch((e) => { setPreviews((p) => ({ ...p, [k]: null })); onError((e as Error).message); });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [files.label_list[0], files.wire_list[0], files.checklist[0]]);
+  const pending = LISTS.filter((k) => previews[k]?.needs_confirmation && !confirmed[k]);
 
   const active = picked ?? new Set(checks.filter((c) => c.enabled).map((c) => c.id));
   const selected = checks.filter((c) => active.has(c.id)).map((c) => c.id);
@@ -73,9 +92,11 @@ export default function NewInspection({ checks, onRun, onError, onInfo }: {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!files.photo.length) { onError('Add a cabinet photo first.'); return; }
+    if (pending.length) { onError('Please confirm the column mapping first.'); return; }
     const fd = new FormData();
     (['photo', 'ga', 'label_list', 'wire_list', 'checklist'] as Slot[]).forEach((k) => files[k][0] && fd.append(k, files[k][0]));
     files.closeups.forEach((f) => fd.append('closeups', f));
+    LISTS.forEach((k) => { if (previews[k]?.needs_confirmation && files[k][0]) fd.set(`mapping_${k}`, JSON.stringify(mapped[k] ?? {})); });
     fd.set('project_name', project); fd.set('profile', profile); fd.set('checks', selected.join(','));
     start('run', () => api.createRun(fd));
   };
@@ -96,6 +117,13 @@ export default function NewInspection({ checks, onRun, onError, onInfo }: {
           <div className="grid">
             {SLOTS.map((s) => <Dropzone key={s.key} slot={s} files={files[s.key]} onChange={(f) => setFiles((p) => ({ ...p, [s.key]: f }))} />)}
           </div>
+          <AnimatePresence>
+            {LISTS.filter((k) => previews[k]?.needs_confirmation).map((k) => (
+              <MappingPanel key={k} kind={k} pv={previews[k]!} value={mapped[k] ?? {}} done={!!confirmed[k]}
+                onChange={(v) => { setMapped((m) => ({ ...m, [k]: v })); setConfirmed((c) => ({ ...c, [k]: false })); }}
+                onConfirm={() => setConfirmed((c) => ({ ...c, [k]: true }))} />
+            ))}
+          </AnimatePresence>
           <div className="options">
             <label className="field"><span>Project</span>
               <input value={project} maxLength={120} onChange={(e) => setProject(e.target.value)} /></label>
@@ -118,7 +146,7 @@ export default function NewInspection({ checks, onRun, onError, onInfo }: {
           </div>
           <div className="actions-row">
             <Button type="button" variant="ghost" onClick={sample} disabled={!!busy}>Try a sample cabinet</Button>
-            <Button type="submit" variant="primary" disabled={!!busy}>{busy === 'run' ? 'Running…' : 'Run inspection'}</Button>
+            <Button type="submit" variant="primary" disabled={!!busy || pending.length > 0}>{busy === 'run' ? 'Running…' : pending.length ? 'Confirm columns to run' : 'Run inspection'}</Button>
           </div>
         </form>
         <AnimatePresence>
@@ -139,5 +167,31 @@ export default function NewInspection({ checks, onRun, onError, onInfo }: {
         </ul>
       </Card>
     </div>
+  );
+}
+
+const KIND_LABEL: Record<string, string> = { label_list: 'label list', wire_list: 'wire list', checklist: 'checklist' };
+function MappingPanel({ kind, pv, value, done, onChange, onConfirm }: {
+  kind: string; pv: MappingPreview; value: Record<string, string>; done: boolean;
+  onChange: (v: Record<string, string>) => void; onConfirm: () => void;
+}) {
+  const missing = pv.fields.some((f) => f.required && !value[f.name]);
+  return (
+    <motion.div className={`mapping ${done ? 'done' : ''}`} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}>
+      <div className="mapping-inner">
+        <div className="mapping-head"><b>Confirm the {KIND_LABEL[kind]} columns</b>
+          <span className="muted small">Auto-mapping is {Math.round(pv.confidence * 100)}% sure — check it once; the choice is remembered for files with the same headers.</span></div>
+        <div className="mapping-grid">
+          {pv.fields.map((f) => (
+            <label key={f.name} className="field"><span>{f.name.replace('_', ' ')}{f.required && <span className="req"> *</span>}</span>
+              <select value={value[f.name] ?? ''} onChange={(e) => { const n = { ...value }; if (e.target.value) n[f.name] = e.target.value; else delete n[f.name]; onChange(n); }}>
+                <option value="">— not in file —</option>
+                {pv.headers.map((h) => <option key={h} value={h}>{h}</option>)}
+              </select></label>
+          ))}
+        </div>
+        <div className="actions-row tight"><Button type="button" variant={done ? 'quiet' : 'primary'} disabled={missing || done} onClick={onConfirm}>{done ? '✓ Confirmed' : 'Confirm mapping'}</Button></div>
+      </div>
+    </motion.div>
   );
 }

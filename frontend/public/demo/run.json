@@ -1,0 +1,826 @@
+{
+ "run_id": "DEMO-REPLAY",
+ "parent_run_id": null,
+ "project": "Demo replay (recorded sample cabinet)",
+ "created_at": "2026-12-24T09:22:20.268982+00:00",
+ "created_by": "local",
+ "inputs": [
+  {
+   "role": "photo",
+   "filename": "set1_photo.jpg",
+   "sha256": "cf9641f6f2e33d33e9efca23a61da67d2e6db83164adaf1034200aeea0854489",
+   "bytes": 76544,
+   "uploaded_at": "2026-12-24T09:22:05.840930+00:00"
+  },
+  {
+   "role": "ga",
+   "filename": "set1_ga_drawing.pdf",
+   "sha256": "0863ba177c936af45a42ca22a4b21737490c063ac77c95fa585227551eac7e5c",
+   "bytes": 2035,
+   "uploaded_at": "2026-12-24T09:22:05.841035+00:00"
+  },
+  {
+   "role": "wire_list",
+   "filename": "set1_wire_list.xlsx",
+   "sha256": "d83227b44a995e0c67aca50b629a5438712f2b68437aa06d64f369601d1d4fef",
+   "bytes": 5029,
+   "uploaded_at": "2026-12-24T09:22:05.841094+00:00"
+  },
+  {
+   "role": "label_list",
+   "filename": "set1_label_list.xlsx",
+   "sha256": "1d803acf0b868608d6269006d47e3fe30b7cfef964287a00a24913344515141e",
+   "bytes": 5026,
+   "uploaded_at": "2026-12-24T09:22:05.841153+00:00"
+  }
+ ],
+ "config_profile": "conservative",
+ "thresholds": {
+  "t_ocr": 0.7,
+  "t_ferrule": 0.8,
+  "t_match": 0.85,
+  "t_wrong": 0.9,
+  "min_coverage": 0.6,
+  "min_sharpness": 60.0,
+  "t_align": 0.7,
+  "delta_e_max": 18.0
+ },
+ "plugin_versions": {
+  "ga_presence": "1.0.0",
+  "label": "1.0.0",
+  "ferrule": "1.0.0",
+  "alignment": "1.0.0",
+  "wire_colour": "1.0.0"
+ },
+ "model_hash": "c26924c88881",
+ "timings": {
+  "parse": 0.2,
+  "perceive": 4.51,
+  "checks": {
+   "ga_presence": 0.001,
+   "label": 0.0,
+   "ferrule": 2.031,
+   "alignment": 0.65
+  },
+  "match": 2.68,
+  "evidence": 0.06,
+  "report": 0.06
+ },
+ "checks_run": [
+  "ga_presence",
+  "label",
+  "ferrule",
+  "alignment"
+ ],
+ "results": [
+  {
+   "result_id": "r1",
+   "row_no": 1,
+   "check_id": "ga_presence",
+   "item": "PS11",
+   "check": "Device presence",
+   "name": "PS11 (power supply)",
+   "expected": "Installed",
+   "found": "Found: PS11",
+   "verdict": "PASS",
+   "reason_code": null,
+   "confidence": 0.9704640507698059,
+   "detail": "Tag PS11 read on the cabinet with 97% confidence.",
+   "action": null,
+   "evidence": {
+    "bbox_norm": [
+     0.0675,
+     0.1567,
+     0.115,
+     0.0867
+    ],
+    "snippet_path": "evidence/r1.png",
+    "confidence": 0.97,
+    "before_snippet": null
+   },
+   "before_verdict": null,
+   "id": "r1",
+   "status": "PASS",
+   "box": [
+    6.75,
+    15.67,
+    11.5,
+    8.67
+   ],
+   "suggestion": null
+  },
+  {
+   "result_id": "r2",
+   "row_no": 2,
+   "check_id": "ga_presence",
+   "item": "CB41",
+   "check": "Device presence",
+   "name": "CB41 (breaker)",
+   "expected": "Installed",
+   "found": "Found: CB41",
+   "verdict": "PASS",
+   "reason_code": null,
+   "confidence": 0.9914231896400452,
+   "detail": "Tag CB41 read on the cabinet with 99% confidence.",
+   "action": null,
+   "evidence": {
+    "bbox_norm": [
+     0.205,
+     0.1567,
+     0.1158,
+     0.0878
+    ],
+    "snippet_path": "evidence/r2.png",
+    "confidence": 0.991,
+    "before_snippet": null
+   },
+   "before_verdict": null,
+   "id": "r2",
+   "status": "PASS",
+   "box": [
+    20.5,
+    15.67,
+    11.58,
+    8.78
+   ],
+   "suggestion": null
+  },
+  {
+   "result_id": "r3",
+   "row_no": 3,
+   "check_id": "ga_presence",
+   "item": "CB42",
+   "check": "Device presence",
+   "name": "CB42 (breaker)",
+   "expected": "Installed",
+   "found": "Found: CB42",
+   "verdict": "PASS",
+   "reason_code": null,
+   "confidence": 0.989258885383606,
+   "detail": "Tag CB42 read on the cabinet with 99% confidence.",
+   "action": null,
+   "evidence": {
+    "bbox_norm": [
+     0.3425,
+     0.1567,
+     0.115,
+     0.0867
+    ],
+    "snippet_path": "evidence/r3.png",
+    "confidence": 0.989,
+    "before_snippet": null
+   },
+   "before_verdict": null,
+   "id": "r3",
+   "status": "PASS",
+   "box": [
+    34.25,
+    15.67,
+    11.5,
+    8.67
+   ],
+   "suggestion": null
+  },
+  {
+   "result_id": "r4",
+   "row_no": 4,
+   "check_id": "ga_presence",
+   "item": "X3",
+   "check": "Device presence",
+   "name": "X3 (terminal block)",
+   "expected": "Installed",
+   "found": "Found: X3",
+   "verdict": "PASS",
+   "reason_code": null,
+   "confidence": 0.9961401012026044,
+   "detail": "Tag X3 read on the cabinet with 100% confidence.",
+   "action": null,
+   "evidence": {
+    "bbox_norm": [
+     0.48,
+     0.1567,
+     0.115,
+     0.0867
+    ],
+    "snippet_path": "evidence/r4.png",
+    "confidence": 0.996,
+    "before_snippet": null
+   },
+   "before_verdict": null,
+   "id": "r4",
+   "status": "PASS",
+   "box": [
+    48.0,
+    15.67,
+    11.5,
+    8.67
+   ],
+   "suggestion": null
+  },
+  {
+   "result_id": "r5",
+   "row_no": 5,
+   "check_id": "ga_presence",
+   "item": "PE",
+   "check": "Device presence",
+   "name": "PE (earth bar)",
+   "expected": "Installed",
+   "found": "Found: PE",
+   "verdict": "PASS",
+   "reason_code": null,
+   "confidence": 0.9992624255520057,
+   "detail": "Tag PE read on the cabinet with 100% confidence.",
+   "action": null,
+   "evidence": {
+    "bbox_norm": [
+     0.6175,
+     0.1567,
+     0.115,
+     0.0867
+    ],
+    "snippet_path": "evidence/r5.png",
+    "confidence": 0.999,
+    "before_snippet": null
+   },
+   "before_verdict": null,
+   "id": "r5",
+   "status": "PASS",
+   "box": [
+    61.75,
+    15.67,
+    11.5,
+    8.67
+   ],
+   "suggestion": null
+  },
+  {
+   "result_id": "r6",
+   "row_no": 6,
+   "check_id": "ga_presence",
+   "item": "PS12",
+   "check": "Device presence",
+   "name": "PS12 (power supply)",
+   "expected": "Installed",
+   "found": "Cannot confirm",
+   "verdict": "UNREADABLE",
+   "reason_code": "OCCLUDED",
+   "confidence": 0.3,
+   "detail": "1 unlabelled/unreadable device(s) sit between its neighbours but 3 expected devices could be there - cannot tell which is which",
+   "action": "Take a close-up of the area where PS12 should be, filling at least 70% of the frame, with no glare on the label.",
+   "evidence": {
+    "bbox_norm": [
+     0.7408,
+     0.1567,
+     0.115,
+     0.0867
+    ],
+    "snippet_path": "evidence/r6.png",
+    "confidence": 0.3,
+    "before_snippet": null
+   },
+   "before_verdict": null,
+   "id": "r6",
+   "status": "UNREADABLE",
+   "box": [
+    74.08,
+    15.67,
+    11.5,
+    8.67
+   ],
+   "suggestion": "Take a close-up of the area where PS12 should be, filling at least 70% of the frame, with no glare on the label."
+  },
+  {
+   "result_id": "r7",
+   "row_no": 7,
+   "check_id": "ga_presence",
+   "item": "D12",
+   "check": "Device presence",
+   "name": "D12 (indicator)",
+   "expected": "Installed",
+   "found": "Cannot confirm",
+   "verdict": "UNREADABLE",
+   "reason_code": "OCCLUDED",
+   "confidence": 0.3,
+   "detail": "1 unlabelled/unreadable device(s) sit between its neighbours but 3 expected devices could be there - cannot tell which is which",
+   "action": "Take a close-up of the area where D12 should be, filling at least 70% of the frame, with no glare on the label.",
+   "evidence": {
+    "bbox_norm": [
+     0.7408,
+     0.1567,
+     0.115,
+     0.0867
+    ],
+    "snippet_path": "evidence/r7.png",
+    "confidence": 0.3,
+    "before_snippet": null
+   },
+   "before_verdict": null,
+   "id": "r7",
+   "status": "UNREADABLE",
+   "box": [
+    74.08,
+    15.67,
+    11.5,
+    8.67
+   ],
+   "suggestion": "Take a close-up of the area where D12 should be, filling at least 70% of the frame, with no glare on the label."
+  },
+  {
+   "result_id": "r8",
+   "row_no": 8,
+   "check_id": "ga_presence",
+   "item": "KS2",
+   "check": "Device presence",
+   "name": "KS2",
+   "expected": "Installed",
+   "found": "Cannot confirm",
+   "verdict": "UNREADABLE",
+   "reason_code": "OCCLUDED",
+   "confidence": 0.3,
+   "detail": "1 unlabelled/unreadable device(s) sit between its neighbours but 3 expected devices could be there - cannot tell which is which",
+   "action": "Take a close-up of the area where KS2 should be, filling at least 70% of the frame, with no glare on the label.",
+   "evidence": {
+    "bbox_norm": [
+     0.7408,
+     0.1567,
+     0.115,
+     0.0867
+    ],
+    "snippet_path": "evidence/r8.png",
+    "confidence": 0.3,
+    "before_snippet": null
+   },
+   "before_verdict": null,
+   "id": "r8",
+   "status": "UNREADABLE",
+   "box": [
+    74.08,
+    15.67,
+    11.5,
+    8.67
+   ],
+   "suggestion": "Take a close-up of the area where KS2 should be, filling at least 70% of the frame, with no glare on the label."
+  },
+  {
+   "result_id": "r9",
+   "row_no": 9,
+   "check_id": "ga_presence",
+   "item": "order:rail-1",
+   "check": "Device presence",
+   "name": "Device order on rail 1",
+   "expected": "PS11 \u2192 CB41 \u2192 CB42 \u2192 X3",
+   "found": "PS11 \u2192 CB41 \u2192 CB42 \u2192 X3",
+   "verdict": "PASS",
+   "reason_code": null,
+   "confidence": 0.9,
+   "detail": "All devices read on this rail are in the drawn order.",
+   "action": null,
+   "evidence": {
+    "bbox_norm": [
+     0.0675,
+     0.1567,
+     0.5275,
+     0.0878
+    ],
+    "snippet_path": "evidence/r9.png",
+    "confidence": 0.9,
+    "before_snippet": null
+   },
+   "before_verdict": null,
+   "id": "r9",
+   "status": "PASS",
+   "box": [
+    6.75,
+    15.67,
+    52.75,
+    8.78
+   ],
+   "suggestion": null
+  },
+  {
+   "result_id": "r10",
+   "row_no": 10,
+   "check_id": "label",
+   "item": "label:PS11",
+   "check": "Device labels",
+   "name": "Component PS11 label",
+   "expected": "PS11",
+   "found": "PS11",
+   "verdict": "PASS",
+   "reason_code": null,
+   "confidence": 0.9704640507698059,
+   "detail": "Label 'PS11' read with 97% confidence.",
+   "action": null,
+   "evidence": {
+    "bbox_norm": [
+     0.0675,
+     0.1567,
+     0.115,
+     0.0867
+    ],
+    "snippet_path": "evidence/r10.png",
+    "confidence": 0.97,
+    "before_snippet": null
+   },
+   "before_verdict": null,
+   "id": "r10",
+   "status": "PASS",
+   "box": [
+    6.75,
+    15.67,
+    11.5,
+    8.67
+   ],
+   "suggestion": null
+  },
+  {
+   "result_id": "r11",
+   "row_no": 11,
+   "check_id": "label",
+   "item": "label:CB41",
+   "check": "Device labels",
+   "name": "Component CB41 label",
+   "expected": "CB41",
+   "found": "CB41",
+   "verdict": "PASS",
+   "reason_code": null,
+   "confidence": 0.9914231896400452,
+   "detail": "Label 'CB41' read with 99% confidence.",
+   "action": null,
+   "evidence": {
+    "bbox_norm": [
+     0.205,
+     0.1567,
+     0.1158,
+     0.0878
+    ],
+    "snippet_path": "evidence/r11.png",
+    "confidence": 0.991,
+    "before_snippet": null
+   },
+   "before_verdict": null,
+   "id": "r11",
+   "status": "PASS",
+   "box": [
+    20.5,
+    15.67,
+    11.58,
+    8.78
+   ],
+   "suggestion": null
+  },
+  {
+   "result_id": "r12",
+   "row_no": 12,
+   "check_id": "label",
+   "item": "label:CB42",
+   "check": "Device labels",
+   "name": "Component CB42 label",
+   "expected": "CB42",
+   "found": "CB42",
+   "verdict": "PASS",
+   "reason_code": null,
+   "confidence": 0.989258885383606,
+   "detail": "Label 'CB42' read with 99% confidence.",
+   "action": null,
+   "evidence": {
+    "bbox_norm": [
+     0.3425,
+     0.1567,
+     0.115,
+     0.0867
+    ],
+    "snippet_path": "evidence/r12.png",
+    "confidence": 0.989,
+    "before_snippet": null
+   },
+   "before_verdict": null,
+   "id": "r12",
+   "status": "PASS",
+   "box": [
+    34.25,
+    15.67,
+    11.5,
+    8.67
+   ],
+   "suggestion": null
+  },
+  {
+   "result_id": "r13",
+   "row_no": 13,
+   "check_id": "label",
+   "item": "label:X3",
+   "check": "Device labels",
+   "name": "Component X3 label",
+   "expected": "X3",
+   "found": "X3",
+   "verdict": "PASS",
+   "reason_code": null,
+   "confidence": 0.9961401012026044,
+   "detail": "Label 'X3' read with 100% confidence.",
+   "action": null,
+   "evidence": {
+    "bbox_norm": [
+     0.48,
+     0.1567,
+     0.115,
+     0.0867
+    ],
+    "snippet_path": "evidence/r13.png",
+    "confidence": 0.996,
+    "before_snippet": null
+   },
+   "before_verdict": null,
+   "id": "r13",
+   "status": "PASS",
+   "box": [
+    48.0,
+    15.67,
+    11.5,
+    8.67
+   ],
+   "suggestion": null
+  },
+  {
+   "result_id": "r14",
+   "row_no": 14,
+   "check_id": "label",
+   "item": "label:PE",
+   "check": "Device labels",
+   "name": "Component PE label",
+   "expected": "PE",
+   "found": "PE",
+   "verdict": "PASS",
+   "reason_code": null,
+   "confidence": 0.9992624255520057,
+   "detail": "Label 'PE' read with 100% confidence.",
+   "action": null,
+   "evidence": {
+    "bbox_norm": [
+     0.6175,
+     0.1567,
+     0.115,
+     0.0867
+    ],
+    "snippet_path": "evidence/r14.png",
+    "confidence": 0.999,
+    "before_snippet": null
+   },
+   "before_verdict": null,
+   "id": "r14",
+   "status": "PASS",
+   "box": [
+    61.75,
+    15.67,
+    11.5,
+    8.67
+   ],
+   "suggestion": null
+  },
+  {
+   "result_id": "r15",
+   "row_no": 15,
+   "check_id": "label",
+   "item": "label:PS12",
+   "check": "Device labels",
+   "name": "Component PS12 label",
+   "expected": "PS12",
+   "found": "Label unclear",
+   "verdict": "UNREADABLE",
+   "reason_code": "OCCLUDED",
+   "confidence": 0.3,
+   "detail": "1 unlabelled/unreadable device(s) sit between its neighbours but 3 expected devices could be there - cannot tell which is which",
+   "action": "Take a close-up of the Component PS12 label, filling 70% of the frame, no glare.",
+   "evidence": {
+    "bbox_norm": [
+     0.7408,
+     0.1567,
+     0.115,
+     0.0867
+    ],
+    "snippet_path": "evidence/r15.png",
+    "confidence": 0.3,
+    "before_snippet": null
+   },
+   "before_verdict": null,
+   "id": "r15",
+   "status": "UNREADABLE",
+   "box": [
+    74.08,
+    15.67,
+    11.5,
+    8.67
+   ],
+   "suggestion": "Take a close-up of the Component PS12 label, filling 70% of the frame, no glare."
+  },
+  {
+   "result_id": "r16",
+   "row_no": 16,
+   "check_id": "label",
+   "item": "label:D12",
+   "check": "Device labels",
+   "name": "Component D12 label",
+   "expected": "D12",
+   "found": "Label unclear",
+   "verdict": "UNREADABLE",
+   "reason_code": "OCCLUDED",
+   "confidence": 0.3,
+   "detail": "1 unlabelled/unreadable device(s) sit between its neighbours but 3 expected devices could be there - cannot tell which is which",
+   "action": "Take a close-up of the Component D12 label, filling 70% of the frame, no glare.",
+   "evidence": {
+    "bbox_norm": [
+     0.7408,
+     0.1567,
+     0.115,
+     0.0867
+    ],
+    "snippet_path": "evidence/r16.png",
+    "confidence": 0.3,
+    "before_snippet": null
+   },
+   "before_verdict": null,
+   "id": "r16",
+   "status": "UNREADABLE",
+   "box": [
+    74.08,
+    15.67,
+    11.5,
+    8.67
+   ],
+   "suggestion": "Take a close-up of the Component D12 label, filling 70% of the frame, no glare."
+  },
+  {
+   "result_id": "r17",
+   "row_no": 17,
+   "check_id": "label",
+   "item": "label:KS2",
+   "check": "Device labels",
+   "name": "Component KS2 label",
+   "expected": "KS2",
+   "found": "Label unclear",
+   "verdict": "UNREADABLE",
+   "reason_code": "OCCLUDED",
+   "confidence": 0.3,
+   "detail": "1 unlabelled/unreadable device(s) sit between its neighbours but 3 expected devices could be there - cannot tell which is which",
+   "action": "Take a close-up of the Component KS2 label, filling 70% of the frame, no glare.",
+   "evidence": {
+    "bbox_norm": [
+     0.7408,
+     0.1567,
+     0.115,
+     0.0867
+    ],
+    "snippet_path": "evidence/r17.png",
+    "confidence": 0.3,
+    "before_snippet": null
+   },
+   "before_verdict": null,
+   "id": "r17",
+   "status": "UNREADABLE",
+   "box": [
+    74.08,
+    15.67,
+    11.5,
+    8.67
+   ],
+   "suggestion": "Take a close-up of the Component KS2 label, filling 70% of the frame, no glare."
+  },
+  {
+   "result_id": "r18",
+   "row_no": 18,
+   "check_id": "ferrule",
+   "item": "ferrule:W001",
+   "check": "Wire ferrules",
+   "name": "Ferrule on W001 (X3-1)",
+   "expected": "X3-1",
+   "found": "Ferrule: X3-1",
+   "verdict": "PASS",
+   "reason_code": null,
+   "confidence": 0.9531279802322388,
+   "detail": "Ferrule marking 'X3-1' read with 95% confidence.",
+   "action": null,
+   "evidence": {
+    "bbox_norm": [
+     0.0658,
+     0.3156,
+     0.0425,
+     0.0344
+    ],
+    "snippet_path": "evidence/r18.png",
+    "confidence": 0.953,
+    "before_snippet": null
+   },
+   "before_verdict": null,
+   "id": "r18",
+   "status": "PASS",
+   "box": [
+    6.58,
+    31.56,
+    4.25,
+    3.44
+   ],
+   "suggestion": null
+  },
+  {
+   "result_id": "r19",
+   "row_no": 19,
+   "check_id": "ferrule",
+   "item": "ferrule:W002",
+   "check": "Wire ferrules",
+   "name": "Ferrule on W002 (X3-2)",
+   "expected": "X3-2",
+   "found": "Ferrule: X3-2",
+   "verdict": "PASS",
+   "reason_code": null,
+   "confidence": 0.9701358300031336,
+   "detail": "Ferrule marking 'X3-2' read with 97% confidence.",
+   "action": null,
+   "evidence": {
+    "bbox_norm": [
+     0.1158,
+     0.3156,
+     0.0425,
+     0.0344
+    ],
+    "snippet_path": "evidence/r19.png",
+    "confidence": 0.97,
+    "before_snippet": null
+   },
+   "before_verdict": null,
+   "id": "r19",
+   "status": "PASS",
+   "box": [
+    11.58,
+    31.56,
+    4.25,
+    3.44
+   ],
+   "suggestion": null
+  },
+  {
+   "result_id": "r20",
+   "row_no": 20,
+   "check_id": "alignment",
+   "item": "alignment",
+   "check": "Photo alignment",
+   "name": "Photo to GA registration",
+   "expected": "Aligned",
+   "found": "Alignment established \u00b7 75%",
+   "verdict": "PASS",
+   "reason_code": null,
+   "confidence": 0.7461884653304209,
+   "detail": "69 inlier matches (sift); alignment score 75%.",
+   "action": null,
+   "evidence": {
+    "bbox_norm": null,
+    "snippet_path": null,
+    "confidence": 0.746,
+    "before_snippet": null
+   },
+   "before_verdict": null,
+   "id": "r20",
+   "status": "PASS",
+   "box": null,
+   "suggestion": null
+  }
+ ],
+ "notes": [],
+ "perception": {
+  "ocr_engine": "easyocr",
+  "ocr_version": "easyocr 1.7.2",
+  "texts": 10,
+  "boxes": 6,
+  "sharpness": 939.5,
+  "brightness": 196.2,
+  "glare": 0.0,
+  "blurred": false,
+  "quality_notes": [],
+  "coverage": 0.625,
+  "rails": [
+   [
+    "PS11",
+    "CB41",
+    "CB42",
+    "X3"
+   ],
+   [
+    "PE",
+    "PS12",
+    "D12",
+    "KS2"
+   ]
+  ],
+  "ga_parse": "HIGH",
+  "ga_unparsed": []
+ },
+ "mode": "CV Analysis",
+ "alignment_score": 0.746,
+ "timestamp": "2026-12-24T09:22:20.268982+00:00",
+ "photo_file": "set1_photo.jpg",
+ "drawing": "set1_ga_drawing.pdf",
+ "wire_list": "set1_wire_list.xlsx",
+ "label_list": "set1_label_list.xlsx",
+ "confidence_threshold": 0.7,
+ "parent_run": null,
+ "photo_url": "/demo/photo.jpg"
+}

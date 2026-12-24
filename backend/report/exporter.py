@@ -11,16 +11,31 @@ from rapidfuzz import fuzz
 from ..config import VERSION
 
 FILL = {"PASS": "C6EFCE", "FAIL": "FFC7CE", "UNREADABLE": "FFEB9C", "CLOSED": "BDD7EE", "NOT_AUTOMATED": "E7E6E6"}
-TOOLS = [
-    ("CabinetSight engine", VERSION, "own pipeline code"),
-    ("EasyOCR / PaddleOCR / Tesseract", "per run (see perception.ocr_version)", "text recognition, local"),
-    ("OpenCV", "cv2", "rectification, registration, colour"),
-    ("PyMuPDF", "", "GA drawing text + vector boxes (AGPL: review before productisation)"),
-    ("RapidFuzz / SciPy", "", "fuzzy text distance, Hungarian assignment"),
-    ("FastAPI / Pydantic / SQLAlchemy", "", "API, data contract, run history"),
-    ("openpyxl / ReportLab", "", "this report"),
-    ("YOLO (Ultralytics, AGPL-3.0)", "optional", "component detector - only used when trained weights are installed"),
-]
+def _v(pkg: str) -> str:
+    try:
+        from importlib.metadata import version
+        return version(pkg)
+    except Exception:  # noqa: BLE001
+        return "not installed"
+
+
+def _tools() -> list[tuple[str, str, str]]:
+    """Declaration of every tool/model that can influence a result, with the versions actually installed (FR-74)."""
+    return [
+        ("CabinetSight engine", VERSION, "own pipeline code (rule-based; no generative model decides a verdict)"),
+        ("EasyOCR", _v("easyocr"), "text recognition, local weights"),
+        ("Tesseract (pytesseract)", _v("pytesseract"), "OCR fallback, local"),
+        ("OpenCV", _v("opencv-python-headless"), "rectification, registration, device boxes, colour"),
+        ("PyMuPDF", _v("pymupdf"), "GA drawing text + vector boxes (AGPL: review before productisation)"),
+        ("RapidFuzz", _v("rapidfuzz"), "fuzzy text distance, column auto-mapping"),
+        ("SciPy", _v("scipy"), "Hungarian assignment"),
+        ("FastAPI / Pydantic / SQLAlchemy", f"{_v('fastapi')} / {_v('pydantic')} / {_v('sqlalchemy')}", "API, data contract, run history"),
+        ("openpyxl / ReportLab", f"{_v('openpyxl')} / {_v('reportlab')}", "this report"),
+        ("CodeCarbon", _v("codecarbon"), "energy and time per inspection (offline mode)"),
+    ]
+
+
+TOOLS = _tools()
 
 
 def _rows(run):
@@ -78,6 +93,10 @@ def build_xlsx(run: dict, folder: Path, template: bytes | None = None) -> Path:
         meta.append([f"{i['role']}: {i['filename']}", i["sha256"], i["bytes"]])
     for n in run.get("notes", []):
         meta.append(["Note", n])
+    en = run.get("energy") or {}
+    if en:
+        meta.append(["Energy / time (CodeCarbon)", f"{en.get('energy_kwh') if en.get('energy_kwh') is not None else 'n/a'} kWh, "
+                     f"{en.get('co2e_kg') if en.get('co2e_kg') is not None else 'n/a'} kg CO2e, {en.get('seconds')} s"])
     tools = wb.create_sheet("Tools")
     tools.append(["Tool / model", "Version", "Use"])
     tools.append(["OCR engine", run["perception"].get("ocr_version") or "none", "text recognition (local, offline)"])
@@ -157,6 +176,11 @@ def build_pdf(run: dict, folder: Path) -> Path:
                        Table([[Image(str(b), width=60 * mm, height=40 * mm, kind="proportional"), Image(str(a), width=60 * mm, height=40 * mm, kind="proportional")]])]
     el += [PageBreak(), Paragraph("Appendix - tools, models and versions used (declaration)", ss["Heading2"]),
            P(f"OCR engine this run: {run['perception'].get('ocr_version') or 'none'}.  Thresholds: {run['thresholds']}.")]
+    en = run.get("energy") or {}
+    if en:
+        el.append(P(f"Energy / time this run ({en.get('tool') or 'time only'}): "
+                    f"{('%.3g kWh' % en['energy_kwh']) if en.get('energy_kwh') is not None else 'n/a'}, "
+                    f"{('%.3g kg CO2e' % en['co2e_kg']) if en.get('co2e_kg') is not None else 'n/a'}, {en.get('seconds')} s."))
     for n in run.get("notes", []):
         el.append(P("Note: " + n))
     for tname, ver, use in TOOLS:

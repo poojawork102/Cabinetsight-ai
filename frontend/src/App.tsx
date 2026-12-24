@@ -4,7 +4,7 @@ import { api, type CheckInfo, type Health, type Run } from './api';
 import History from './components/History';
 import NewInspection from './components/NewInspection';
 import Results from './components/Results';
-import { Toasts, type ToastMsg } from './components/ui';
+import { Button, Toasts, type ToastMsg } from './components/ui';
 
 type View = 'new' | 'result' | 'history';
 const TABS: { id: View; label: string }[] = [{ id: 'new', label: 'New inspection' }, { id: 'result', label: 'Results' }, { id: 'history', label: 'History' }];
@@ -58,6 +58,12 @@ export default function App() {
         </motion.div>
       </header>
       <main>
+        {health === 'down' && (
+          <motion.div className="notice bad" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
+            <span>The backend is not reachable. You can still look around with recorded demo data (clearly labelled, never mixed with real results).</span>
+            <Button variant="quiet" onClick={async () => { try { show(await api.demo()); } catch (e) { err((e as Error).message); } }}>Replay demo</Button>
+          </motion.div>
+        )}
         {ocrDown && <motion.div className="notice" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>No OCR engine is installed, so every text check will report Unreadable (never Fail).</motion.div>}
         <AnimatePresence mode="wait">
           <motion.div key={view} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.22 }}>

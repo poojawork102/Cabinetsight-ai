@@ -1,6 +1,6 @@
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
 import { useMemo, useRef, useState } from 'react';
-import { api, VERDICT_LABEL, VERDICT_ORDER, type Result, type Run, type Verdict } from '../api';
+import { api, isDemo, VERDICT_LABEL, VERDICT_ORDER, type Result, type Run, type Verdict } from '../api';
 import { Button, Card, CountUp, Lightbox } from './ui';
 
 type Filter = Verdict | 'ALL';
@@ -24,8 +24,14 @@ export default function Results({ run, onRecheck, rechecking, onToast }: {
   const total = run.results.length || 1;
   const seconds = run.timings?.total_s ?? run.timings?.total;
 
+  const demo = isDemo(run.run_id);
   return (
     <div className="stack">
+      {demo && (
+        <motion.div className="demo-banner" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>
+          <b>DEMO DATA</b> — a recorded sample run replayed without the backend. It is not your cabinet; reports and re-check are disabled.
+        </motion.div>
+      )}
       <Card className="result-head">
         <div>
           <h2>{run.project}</h2>
@@ -33,9 +39,9 @@ export default function Results({ run, onRecheck, rechecking, onToast }: {
             {run.parent_run_id ? ` · re-check of ${run.parent_run_id}` : ''}{typeof seconds === 'number' ? ` · ${seconds.toFixed(1)} s` : ''}</p>
         </div>
         <div className="actions-row tight">
-          <Button href={api.url.xlsx(run.run_id)} onClick={() => onToast('Excel report downloading…')}>Excel report</Button>
-          <Button href={api.url.pdf(run.run_id)} onClick={() => onToast('PDF report downloading…')}>PDF report</Button>
-          <Button variant="primary" disabled={rechecking} onClick={() => file.current?.click()}>{rechecking ? 'Re-checking…' : 'Re-check with new photo'}</Button>
+          <Button href={demo ? undefined : api.url.xlsx(run.run_id)} disabled={demo} onClick={() => !demo && onToast('Excel report downloading…')}>Excel report</Button>
+          <Button href={demo ? undefined : api.url.pdf(run.run_id)} disabled={demo} onClick={() => !demo && onToast('PDF report downloading…')}>PDF report</Button>
+          <Button variant="primary" disabled={rechecking || demo} onClick={() => file.current?.click()}>{rechecking ? 'Re-checking…' : 'Re-check with new photo'}</Button>
           <input ref={file} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onRecheck(f); }} />
         </div>
       </Card>
@@ -132,10 +138,10 @@ function Row({ r, i, open, onToggle, runId, onZoom }: { r: Result; i: number; op
               {r.detail && <p>{r.detail}</p>}
               {r.reason_code && <p className="code">{r.reason_code} · confidence {(r.confidence * 100).toFixed(0)}%</p>}
               {r.action && r.verdict !== 'PASS' && <p className="action">→ {r.action}</p>}
-              {r.evidence.snippet_path && (
+              {r.evidence?.snippet_path && (
                 <div className="evidence">
-                  {r.evidence.before_snippet && <figure><img src={api.url.evidence(runId, `${r.result_id}_before`)} alt="before" onClick={() => onZoom(api.url.evidence(runId, `${r.result_id}_before`))} /><figcaption>Before</figcaption></figure>}
-                  <figure><img src={api.url.evidence(runId, r.result_id)} alt="evidence" onClick={() => onZoom(api.url.evidence(runId, r.result_id))} /><figcaption>{r.evidence.before_snippet ? 'After' : 'Evidence'}</figcaption></figure>
+                  {r.evidence?.before_snippet && <figure><img src={api.url.evidence(runId, `${r.result_id}_before`)} alt="before" onClick={() => onZoom(api.url.evidence(runId, `${r.result_id}_before`))} /><figcaption>Before</figcaption></figure>}
+                  <figure><img src={api.url.evidence(runId, r.result_id)} alt="evidence" onClick={() => onZoom(api.url.evidence(runId, r.result_id))} /><figcaption>{r.evidence?.before_snippet ? 'After' : 'Evidence'}</figcaption></figure>
                 </div>
               )}
             </div>

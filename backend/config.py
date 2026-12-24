@@ -13,6 +13,7 @@ MAX_UPLOAD_MB = int(os.environ.get("CABINETSIGHT_MAX_UPLOAD_MB", "25"))
 ALLOWED_ORIGINS = [o.strip() for o in os.environ.get(
     "CABINETSIGHT_CORS", "http://localhost:8000,http://127.0.0.1:8000,http://localhost:5173").split(",") if o.strip()]
 VERSION = "1.0.0"
+MAPPING_CONFIRM_THRESHOLD = float(os.environ.get("CABINETSIGHT_MAPPING_THRESHOLD", "0.8"))   # FR-15
 
 
 @dataclass(frozen=True)
@@ -31,9 +32,9 @@ class Profile:
 
 
 PROFILES: dict[str, Profile] = {
-    "conservative": Profile("conservative", t_ocr=0.70, t_ferrule=0.80, t_match=0.85, t_wrong=0.90,
+    "conservative": Profile("conservative", t_ocr=0.65, t_ferrule=0.80, t_match=0.85, t_wrong=0.90,
                             min_coverage=0.60, min_sharpness=60.0, t_align=0.70),
-    "balanced": Profile("balanced", t_ocr=0.65, t_ferrule=0.70, t_match=0.80, t_wrong=0.80,
+    "balanced": Profile("balanced", t_ocr=0.55, t_ferrule=0.70, t_match=0.80, t_wrong=0.80,
                         min_coverage=0.50, min_sharpness=40.0, t_align=0.60),
 }
 
