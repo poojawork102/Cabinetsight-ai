@@ -241,12 +241,22 @@ def assign(perc: Perception, expected: list[Expected], profile: Profile, ordered
                 # a mid-quality partial read of this very tag is not "missing"
                 if m.det is not None and m.sim >= 0.5:
                     m.state, m.why = UNDECIDED, "LOW_OCR"
+        elif m.state in (SLOT_WRONG, SLOT_FLAT):
+            # "wrong/no label" claims presume the photo really shows this drawing's cabinet: require global evidence
+            if not ocr_ok:
+                m.state, m.why = UNDECIDED, "OCR_UNAVAILABLE"
+            elif q.blurred:
+                m.state, m.why = UNDECIDED, "BLUR"
+            elif not gates["coverage_ok"]:
+                m.state, m.why = UNDECIDED, "OUT_OF_FRAME"
+                m.note = (f"Only {out.coverage:.0%} of the drawing's devices were read in the photo, so it cannot be confirmed "
+                          f"that the photo shows this cabinet or that this device is mislabelled.")
         if m.state == UNDECIDED and not m.why:
             m.why = "OCR_UNAVAILABLE" if not ocr_ok else ("BLUR" if q.blurred else "LOW_OCR")
         m.region = _expected_region(m, out.matches, perc)
 
     # ---- 4. order on each GA rail --------------------------------------------------
-    if ordered:
+    if ordered and ocr_ok and gates["coverage_ok"]:
         by_rail: dict[int, list[Match]] = {}
         for m in out.matches.values():
             if m.state == FOUND and m.exp.rail >= 0:
