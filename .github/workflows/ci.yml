@@ -93,10 +93,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Secret scan (blocks on any finding)
-        uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Secret scan - gitleaks (blocks on any finding)
+        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest detect --source /repo --redact --no-banner --exit-code 1
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -112,13 +110,8 @@ jobs:
         with:
           name: sbom-py
           path: sbom-py.json
-      - name: Filesystem scan (blocks on HIGH/CRITICAL with a fix)
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          scan-type: fs
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
+      - name: Filesystem scan - Trivy (blocks on HIGH/CRITICAL with a fix)
+        run: docker run --rm -v "$PWD:/src" aquasec/trivy:latest fs --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress /src
 
   docker:
     name: Docker image (build, container smoke + browser E2E, image scan)
@@ -154,10 +147,5 @@ jobs:
       - name: Container logs
         if: failure()
         run: docker logs cs | tail -100
-      - name: Image scan (blocks on HIGH/CRITICAL with a fix)
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          image-ref: cabinetsight:ci
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
+      - name: Image scan - Trivy (blocks on HIGH/CRITICAL with a fix)
+        run: docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress cabinetsight:ci
