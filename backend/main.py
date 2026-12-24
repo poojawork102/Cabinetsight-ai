@@ -6,7 +6,6 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import db
@@ -41,11 +40,20 @@ async def security_headers(request: Request, call_next):
 
 app.include_router(router, prefix="/api")
 
-FRONTEND_DIR = Path(__file__).resolve().parent.parent
-if (FRONTEND_DIR / "index.html").exists():
-    app.mount("/assets", StaticFiles(directory=str(FRONTEND_DIR / "assets")), name="assets")
-    app.mount("/src", StaticFiles(directory=str(FRONTEND_DIR / "src")), name="src")
+ROOT_DIR = Path(__file__).resolve().parent.parent
+DIST = ROOT_DIR / "frontend" / "dist"
+
+if (DIST / "index.html").exists():
+    # React + TypeScript build (npm --prefix frontend run build). Mounted last so /api keeps priority.
+    app.mount("/", StaticFiles(directory=str(DIST), html=True), name="ui")
+else:
+    from fastapi.responses import HTMLResponse
 
     @app.get("/", include_in_schema=False)
-    def serve_frontend():
-        return FileResponse(str(FRONTEND_DIR / "index.html"))
+    def ui_not_built():
+        return HTMLResponse(
+            "<!doctype html><meta charset=utf-8><title>CabinetSight</title>"
+            "<body style='font:16px system-ui;max-width:640px;margin:12vh auto;padding:0 20px'>"
+            "<h1>CabinetSight API is running</h1><p>The web UI has not been built yet. Run "
+            "<code>npm --prefix frontend ci &amp;&amp; npm --prefix frontend run build</code> and reload, "
+            "or use the Docker image (it builds the UI for you). API docs: <a href='/docs'>/docs</a>.</p>")
