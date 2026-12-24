@@ -148,7 +148,7 @@ jobs:
         if: failure()
         run: docker logs cs | tail -100
       - name: Diagnostics - where do packaging tools live in the image
-        run: docker run --rm --entrypoint sh cabinetsight:ci -c 'find / -xdev \( -iname "setuptools-*" -o -iname "wheel-*" -o -iname "jaraco*" \) -maxdepth 9 2>/dev/null | head -40'
+        run: docker run --rm --entrypoint sh cabinetsight:ci -c 'find / -xdev \( -iname "setuptools-*" -o -iname "wheel-*" -o -iname "jaraco*" \) -maxdepth 9 2>/dev/null | head -40; pip list 2>/dev/null | grep -iE "^(setuptools|wheel|pip) "; python -c "import setuptools; print(\"setuptools\", setuptools.__version__, setuptools.__file__)"; grep -rIl "70\.3\.0" /usr/local/lib/python3.11/site-packages --include=METADATA --include=PKG-INFO --include=*.txt --include=RECORD 2>/dev/null | head -10'
       - name: Image scan - Trivy (blocks on HIGH/CRITICAL with a fix)
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/out" aquasec/trivy:latest image \
