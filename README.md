@@ -47,6 +47,12 @@ False alarms **0** (also 0 on the full 72-case run incl. glare, tilt, blur, dark
 UNREADABLE on clean cabinets ≈ 11%, mean run time ≈ 6.5 s on CPU. These are synthetic cabinets, **not** real Emerson photos —
 validate on real data before trusting the numbers.
 
+### Realistic synthetic stress test
+`python -m eval.run_eval --real` renders cabinets with a textured back-plate, wire ducts, DIN rails, label stickers in mixed fonts, wire clutter and phone-style degradation.
+This exposed (and fixed) three false-alarm classes: ferrule markings read as "extra devices", the drawing title read as a device, and a device called "missing" where a
+blurred device simply wasn't detected. On the 64-case realistic run the last remaining false alarm was fixed; fault recall on realistic cabinets is lower (~70%)
+because the engine abstains (UNREADABLE) rather than guess. Still synthetic - not a substitute for real photos.
+
 ### Real-photo validation
 Synthetic runs now include phone-style degradation (perspective, sensor noise, JPEG artefacts, shadows, colour cast): still 0 false alarms.
 To score your own cabinets: `python -m eval.real_eval <folder>` (layout in the script header). Exit code 1 on any false alarm.

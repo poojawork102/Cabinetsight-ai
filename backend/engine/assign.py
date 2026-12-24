@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+import cv2
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
@@ -109,7 +110,8 @@ def _in_box(det: TextDet, boxes: list[Box]) -> int:
     return -1
 
 
-def assign(perc: Perception, expected: list[Expected], profile: Profile, ordered: bool = True) -> Assignment:
+def assign(perc: Perception, expected: list[Expected], profile: Profile, ordered: bool = True,
+           ignore_texts: set[str] | None = None) -> Assignment:
     out = Assignment()
     q = perc.quality
     boxes = perc.boxes
@@ -199,7 +201,10 @@ def assign(perc: Perception, expected: list[Expected], profile: Profile, ordered
             if c == 0:
                 for it in g["items"]:
                     b = it["box"]
-                    if b.text and b.text_conf >= 0.9 and is_tag(b.text) and all(sim(b.text, e.tag) < 0.5 for e in expected):
+                    if not _plausible_device(b, out):
+                        continue
+                    if (b.text and b.text_conf >= 0.9 and is_tag(b.text) and all(sim(b.text, e.tag) < 0.5 for e in expected)
+                            and not any(sim(b.text, t) >= 0.8 for t in (ignore_texts or ()))):
                         out.extras.append(Extra(b.text, b.text_conf, b))
                 continue
             if k == c:
@@ -241,6 +246,9 @@ def assign(perc: Perception, expected: list[Expected], profile: Profile, ordered
                 # a mid-quality partial read of this very tag is not "missing"
                 if m.det is not None and m.sim >= 0.5:
                     m.state, m.why = UNDECIDED, "LOW_OCR"
+                elif not _looks_empty(perc, _expected_region(m, out.matches, perc)):
+                    m.state, m.why = UNDECIDED, "OCCLUDED"
+                    m.note = "Something is visible where this device should be but it could not be read, so it cannot be called missing."
         elif m.state in (SLOT_WRONG, SLOT_FLAT):
             # "wrong/no label" claims presume the photo really shows this drawing's cabinet: require global evidence
             if not ocr_ok:
@@ -259,7 +267,7 @@ def assign(perc: Perception, expected: list[Expected], profile: Profile, ordered
     if ordered and ocr_ok and gates["coverage_ok"]:
         by_rail: dict[int, list[Match]] = {}
         for m in out.matches.values():
-            if m.state == FOUND and m.exp.rail >= 0:
+            if (m.state == FOUND or (m.state == LOWCONF and m.sim >= 0.99 and m.conf >= 0.6)) and m.exp.rail >= 0:
                 by_rail.setdefault(m.exp.rail, []).append(m)
         rail_keys = {}
         for e in expected:
@@ -313,6 +321,34 @@ def _attribute(m: Match, box: Box, perc: Perception, profile: Profile, partial_d
         m.state = SLOT_FLAT
     else:
         m.state, m.why = SLOT_ILLEGIBLE, "BLUR" if (perc.quality.blurred or not box.sharp) else "LOW_OCR"
+
+
+def _plausible_device(b: Box, out: "Assignment") -> bool:
+    """An 'extra device' must sit on a device row and be about as big as the devices we did match (not a title, plate or duct)."""
+    ref = [m.box for m in out.matches.values() if m.state == FOUND and m.box is not None]
+    if not ref:
+        return False
+    rows = {r.row for r in ref}
+    mh, mw = float(np.median([r.h for r in ref])), float(np.median([r.w for r in ref]))
+    return b.row in rows and 0.5 * mh <= b.h <= 1.6 * mh and 0.5 * mw <= b.w <= 1.6 * mw
+
+
+def _looks_empty(perc: Perception, region) -> bool:
+    """True only if the expected slot is plain back-plate (no strong structure). Unknown region -> not provably empty."""
+    if region is None:
+        return False
+    x, y, w, h = [int(v) for v in region]
+    img = perc.image
+    ih, iw = img.shape[:2]
+    x0, y0, x1, y1 = max(0, x), max(0, y), min(iw, x + w), min(ih, y + h)
+    if x1 - x0 < 12 or y1 - y0 < 12:
+        return False
+    g = cv2.GaussianBlur(cv2.cvtColor(img[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY), (7, 7), 0)
+    # large blobs that differ from the plate colour = a device body; thin wires / duct slots are removed by the opening
+    mask = (np.abs(g.astype(np.int16) - int(np.median(g))) > 14).astype(np.uint8)
+    k = max(7, min(21, min(g.shape) // 4)) | 1
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    return float(mask.mean()) < 0.04
 
 
 def _expected_region(m: Match, matches: dict[str, Match], perc: Perception):

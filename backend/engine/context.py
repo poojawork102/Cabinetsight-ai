@@ -51,11 +51,20 @@ class InspectionContext:
                 n += 1
         return exp
 
+    def _known_texts(self) -> set[str]:
+        """Texts that legitimately appear in the cabinet but are not devices (ferrules, wire labels)."""
+        out: set[str] = set()
+        for w in getattr(self, "wires", []) or []:
+            for k in ("ferrule", "label", "wire_label", "from", "to"):
+                if w.get(k):
+                    out.add(str(w[k]).upper().replace(" ", ""))
+        return out
+
     def assignment(self) -> Assignment:
         if "assignment" not in self.cache:
             exp = self.expected()
             ordered = bool(self.ga and self.ga.devices)
-            self.cache["assignment"] = assign(self.perception, exp, self.profile, ordered=ordered)
+            self.cache["assignment"] = assign(self.perception, exp, self.profile, ordered=ordered, ignore_texts=self._known_texts())
         return self.cache["assignment"]
 
     # -- result factory -------------------------------------------------------------------

@@ -46,6 +46,7 @@ class Faults:
     jpeg: int = 0          # re-encode quality (0 = off)
     shadow: bool = False   # soft diagonal shadow + vignette
     cast: float = 0.0      # warm colour cast strength
+    real: bool = False     # realistic styling: textured back-plate, ducts, DIN rails, stickers, mixed fonts, wire clutter
 
     def any_fault(self) -> bool:
         return bool(self.remove or self.swap or self.wrong_label or self.no_label or self.no_ferrule or self.wrong_colour)
@@ -71,6 +72,16 @@ def render_photo(spec: Spec, f: Faults | None = None) -> np.ndarray:
     img = np.full((H, W, 3), 230, np.uint8)
     cv2.rectangle(img, (40, 40), (W - 40, H - 40), (60, 60, 60), 3)
     cv2.rectangle(img, (50, 50), (W - 50, H - 50), (200, 200, 200), -1)
+    if f.real:
+        tex = np.random.RandomState(spec.seed + 99).normal(0, 7, (H, W, 1)).astype(np.float32)
+        base = np.array([150, 190, 205], np.float32)          # galvanised/orange back-plate tint (BGR)
+        img[50:H - 50, 50:W - 50] = np.clip(base + tex[50:H - 50, 50:W - 50], 0, 255).astype(np.uint8)
+        for r_y in RAIL_Y:                                       # wire ducts above/below each rail + DIN rail strip
+            for dy in (r_y - 46, r_y + BH + 34):
+                cv2.rectangle(img, (60, dy), (W - 60, dy + 26), (175, 175, 170), -1)
+                for sx in range(64, W - 60, 22):
+                    cv2.line(img, (sx, dy + 3), (sx, dy + 23), (120, 120, 118), 1)
+            cv2.rectangle(img, (60, r_y + BH + 10), (W - 60, r_y + BH + 22), (205, 205, 208), -1)
     cv2.putText(img, spec.name.upper(), (70, 100), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (40, 40, 40), 2)
     swapped = {}
     for a, b in f.swap:
@@ -95,10 +106,31 @@ def render_photo(spec: Spec, f: Faults | None = None) -> np.ndarray:
                     cv2.putText(img, shown, (x + 20, y + 52), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (155, 155, 158), 1)
                 roi = cv2.GaussianBlur(img[y:y + BH, x:x + BW], (7, 7), 2.0)
                 img[y:y + BH, x:x + BW] = cv2.add(roi, rnd.randint(0, 25, roi.shape, dtype=np.uint8))
+            elif shown and f.real:
+                font = [cv2.FONT_HERSHEY_SIMPLEX, cv2.FONT_HERSHEY_DUPLEX, cv2.FONT_HERSHEY_TRIPLEX][(spec.seed + len(src) + ord(src[0])) % 3]
+                scale = 0.62 + 0.1 * ((ord(src[-1]) + spec.seed) % 3)
+                sz = cv2.getTextSize(shown, font, scale, 1)[0]
+                sw, sh = min(BW - 16, sz[0] + 18), sz[1] + 16                # white label sticker on the device face
+                sx0, sy0 = x + (BW - sw) // 2, y + 12 + (spec.seed + ord(src[0])) % 18
+                cv2.rectangle(img, (sx0, sy0), (sx0 + sw, sy0 + sh), (238, 238, 238), -1)
+                cv2.rectangle(img, (sx0, sy0), (sx0 + sw, sy0 + sh), (170, 170, 170), 1)
+                cv2.putText(img, shown, (sx0 + (sw - sz[0]) // 2, sy0 + (sh + sz[1]) // 2), font, scale, (25, 25, 25), 1, cv2.LINE_AA)
+                for tx_ in (x + 14, x + BW - 14):                              # terminal screws
+                    cv2.circle(img, (tx_, y + BH - 10), 4, (110, 110, 112), -1)
             elif shown:
                 sz = cv2.getTextSize(shown, cv2.FONT_HERSHEY_SIMPLEX, 0.9, 2)[0]
                 cv2.putText(img, shown, (x + (BW - sz[0]) // 2, y + (BH + sz[1]) // 2), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (10, 10, 10), 2)
             cv2.circle(img, (x + BW - 12, y + 12), 5, (0, 180, 0), -1)
+    if f.real:                                                            # wire clutter running through the gaps
+        wr = np.random.RandomState(spec.seed + 5)
+        cols = list(COLOURS.values())
+        for r_i in range(len(spec.rails)):
+            for gi in range(len(spec.rails[r_i]) + 1):
+                gx = X0 + gi * (BW + GAP) - GAP // 2
+                for k in range(2):
+                    c = cols[wr.randint(len(cols))]
+                    xx = gx + (k - 1) * 8
+                    cv2.line(img, (xx, RAIL_Y[r_i] - 20), (xx + wr.randint(-3, 4), RAIL_Y[r_i] + BH + 30), c, 3, cv2.LINE_AA)
     cv2.putText(img, "TERMINAL BLOCK", (70, 560), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (100, 100, 100), 1)
     tx = 80
     for wid, lab, col, fer in spec.wires:

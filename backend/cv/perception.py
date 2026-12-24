@@ -135,6 +135,20 @@ def _assign_text(boxes: list[Box], texts: list[TextDet]):
             b.text, b.text_conf = clean(best.text), best.conf
 
 
+def _reread_weak(image: np.ndarray, boxes: list[Box], engine) -> None:
+    """Second, enhanced OCR pass (upscale + CLAHE) over device boxes whose label is missing or weakly read."""
+    for b in boxes:
+        if b.text and b.text_conf >= 0.85:
+            continue
+        try:
+            dets = engine.read_region(image, b.bbox)
+        except Exception:  # noqa: BLE001 - a failed re-read must never break the run
+            continue
+        for t in dets:
+            if is_tag(t.text) and t.conf > b.text_conf:
+                b.text, b.text_conf = clean(t.text), t.conf
+
+
 def _classify_unread(image: np.ndarray, boxes: list[Box], min_sharp: float):
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     for b in boxes:
@@ -190,6 +204,8 @@ def perceive(photo: np.ndarray, min_sharpness: float = 60.0, engine: OCREngine |
     q.n_texts = len(texts)
     boxes = find_device_boxes(img)
     _assign_text(boxes, texts)
+    if engine.available:
+        _reread_weak(img, boxes, engine)
     _classify_unread(img, boxes, min_sharpness)
     rows = cluster_rows(boxes)
     return Perception(img, scale, texts, boxes, rows, q, engine)
