@@ -236,3 +236,14 @@ def test_NFR13_energy_and_time_logged_per_inspection(golden_run):
 def test_NFR15_openapi_exposes_typed_run_contract(client):
     schemas = client.get("/openapi.json").json()["components"]["schemas"]
     assert {"InspectionRun", "CheckResult", "RunList", "ChecksResponse", "MappingPreview"} <= set(schemas)
+
+
+def test_FR62_unreadable_that_becomes_readable_is_pass_not_closed(spec):
+    """CLOSED is for fixed FAILs only; an item that was merely unreadable and is now confirmed is a plain PASS."""
+    tag = spec.rails[0][1]
+    first = R.create_run(files_for(spec, Faults(degrade=[tag])), [], "p", None, "conservative", None)
+    assert not [r for r in first["results"] if r["verdict"] == "FAIL"]
+    child = R.recheck(first, files_for(spec, Faults())["photo"], [])
+    assert not [r for r in child["results"] if r["verdict"] == "CLOSED"]
+    confirmed = [r for r in child["results"] if r.get("before_verdict") == "UNREADABLE" and r["verdict"] == "PASS"]
+    assert confirmed and all("Confirmed on re-check" in (r["detail"] or "") for r in confirmed)

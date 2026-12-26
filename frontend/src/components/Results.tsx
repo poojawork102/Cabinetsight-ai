@@ -1,7 +1,7 @@
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
 import { useMemo, useRef, useState } from 'react';
 import { api, isDemo, VERDICT_LABEL, VERDICT_ORDER, type Result, type Run, type Verdict } from '../api';
-import { Button, Card, CountUp, Lightbox } from './ui';
+import { Button, Card, CountUp, Img, Lightbox } from './ui';
 
 type Filter = Verdict | 'ALL';
 
@@ -25,6 +25,7 @@ export default function Results({ run, onRecheck, rechecking, onToast }: {
   const seconds = run.timings?.total_s ?? run.timings?.total;
 
   const demo = isDemo(run.run_id);
+  const [photoW, photoH] = (run.perception as { photo_size?: number[] }).photo_size ?? [];   // absent on runs stored before this field existed
   return (
     <div className="stack">
       {demo && (
@@ -67,7 +68,8 @@ export default function Results({ run, onRecheck, rechecking, onToast }: {
             <span className="muted small">Click a marker or a finding to link them</span>
           </div>
           <div className="stage">
-            <img src={run.photo_url || api.url.photo(run.run_id)} alt="Inspected cabinet" />
+            <Img src={run.photo_url || api.url.photo(run.run_id)} alt={`Inspected cabinet: ${run.project}`} failText="The cabinet photo could not be loaded"
+              width={photoW} height={photoH} {...{ fetchpriority: 'high' }} />
             <div className="markers">
               {markers && run.results.filter((r) => r.box).map((r, i) => {
                 const [x, y, w, h] = r.box!;
@@ -140,8 +142,8 @@ function Row({ r, i, open, onToggle, runId, onZoom }: { r: Result; i: number; op
               {r.action && r.verdict !== 'PASS' && <p className="action">→ {r.action}</p>}
               {r.evidence?.snippet_path && (
                 <div className="evidence">
-                  {r.evidence?.before_snippet && <figure><img src={api.url.evidence(runId, `${r.result_id}_before`)} alt="before" onClick={() => onZoom(api.url.evidence(runId, `${r.result_id}_before`))} /><figcaption>Before</figcaption></figure>}
-                  <figure><img src={api.url.evidence(runId, r.result_id)} alt="evidence" onClick={() => onZoom(api.url.evidence(runId, r.result_id))} /><figcaption>{r.evidence?.before_snippet ? 'After' : 'Evidence'}</figcaption></figure>
+                  {r.evidence?.before_snippet && <figure><Img src={api.url.evidence(runId, `${r.result_id}_before`)} alt={`${r.name} before the re-check`} failText="Image unavailable" onClick={() => onZoom(api.url.evidence(runId, `${r.result_id}_before`))} /><figcaption>Before</figcaption></figure>}
+                  <figure><Img src={api.url.evidence(runId, r.result_id)} alt={`Photo evidence for ${r.name}`} failText="Image unavailable" onClick={() => onZoom(api.url.evidence(runId, r.result_id))} /><figcaption>{r.evidence?.before_snippet ? 'After' : 'Evidence'}</figcaption></figure>
                 </div>
               )}
             </div>

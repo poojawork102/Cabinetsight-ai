@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import re
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 
 from .. import db
@@ -105,8 +105,13 @@ def preview_list(kind: str = Form(...), file: UploadFile = File(...)):
 
 
 @router.get("/runs", response_model=RunList)
-def list_runs(limit: int = 100):
-    return {"runs": db.list_runs(max(1, min(limit, 500)))}
+def list_runs(limit: int = Query(100, ge=1, le=500), before: str | None = Query(None, description="next_cursor of the previous page")):
+    if before is not None and not RUN_RE.match(before):
+        raise HTTPException(400, "Invalid cursor")
+    try:
+        return db.list_runs(limit, before)
+    except KeyError:
+        raise HTTPException(400, "Invalid cursor") from None
 
 
 @router.get("/runs/{run_id}", response_model=InspectionRun)

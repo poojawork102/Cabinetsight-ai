@@ -5,14 +5,30 @@ import { Button, Card } from './ui';
 
 export default function History({ onOpen, onError }: { onOpen: (id: string) => void; onError: (m: string) => void }) {
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
-  useEffect(() => { api.listRuns().then((r) => setRuns(r.runs)).catch((e) => onError((e as Error).message)); }, [onError]);
+  const [total, setTotal] = useState(0);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api.listRuns().then((p) => { if (live) { setRuns(p.runs); setTotal(p.total); setCursor(p.next_cursor ?? null); } })
+      .catch((e) => { if (live) onError((e as Error).message); });
+    return () => { live = false; };
+  }, [onError]);
+  const more = async () => {
+    if (!cursor || loading) return;
+    setLoading(true);
+    try {
+      const p = await api.listRuns(cursor);
+      setRuns((r) => [...(r ?? []), ...p.runs]); setTotal(p.total); setCursor(p.next_cursor ?? null);
+    } catch (e) { onError((e as Error).message); } finally { setLoading(false); }
+  };
   return (
     <Card>
       <div className="card-head"><div><h2>Run history</h2><p className="muted">Runs are immutable. A re-check creates a new child run.</p></div></div>
       {runs && !runs.length && <p className="muted pad">No runs yet.</p>}
       <div className="hist">
         {runs?.map((r, i) => (
-          <motion.div key={r.run_id} className="hist-row" initial={{ opacity: 0, x: -14 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: Math.min(i, 12) * 0.035 }} whileHover={{ x: 3 }}>
+          <motion.div key={r.run_id} className="hist-row" initial={{ opacity: 0, x: -14 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: Math.min(i % 25, 12) * 0.035 }} whileHover={{ x: 3 }}>
             <div><b>{r.project}</b><div className="muted small">{new Date(r.created_at).toLocaleString()} · {r.run_id}{r.parent_run_id ? ` · re-check of ${r.parent_run_id}` : ''}</div></div>
             <div className="hist-counts">
               {VERDICT_ORDER.filter((v) => r.counts[v]).map((v) => <span key={v} className={`badge ${v}`}>{r.counts[v]} {VERDICT_LABEL[v].toLowerCase()}</span>)}
@@ -21,6 +37,12 @@ export default function History({ onOpen, onError }: { onOpen: (id: string) => v
           </motion.div>
         ))}
       </div>
+      {cursor && (
+        <div className="hist-more">
+          <span className="muted small">Showing {runs?.length} of {total} runs</span>
+          <Button onClick={more} disabled={loading}>{loading ? 'Loading…' : 'Load older runs'}</Button>
+        </div>
+      )}
     </Card>
   );
 }

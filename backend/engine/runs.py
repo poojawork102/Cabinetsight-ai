@@ -193,7 +193,8 @@ def _create_run(files, closeups, project, checks, profile, t_ocr, parent, mode, 
                     "blurred": q.blurred, "quality_notes": q.notes, "coverage": ctx.assignment().coverage if ctx.ga or ctx.labels else None,
                     "rails": ga.rails if ga else None, "ga_parse": ga.parse_confidence if ga else None,
                     "ga_unparsed": ga.unparsed if ga else None,
-                    "ga_other_text": ga.other_text if ga else None},
+                    "ga_other_text": ga.other_text if ga else None,
+                    "photo_size": [img.shape[1], img.shape[0]]},
         alignment_score=round(reg_res.score, 3) if reg_res else None,
         timestamp=now, photo_file=files["photo"][0], drawing=files.get("ga", ("", b""))[0] or None,
         wire_list=files.get("wire_list", ("", b""))[0] or None, label_list=files.get("label_list", ("", b""))[0] or None,
@@ -256,11 +257,14 @@ def recheck(parent: dict, photo: tuple[str, bytes], closeups: list[tuple[str, by
             if before_src.exists():
                 shutil.copy(before_src, cdir / "evidence" / f"{pr['result_id']}_before.png")
                 row["evidence"] = {**row["evidence"], "before_snippet": f"evidence/{pr['result_id']}_before.png"}
-            if nr["verdict"] == "PASS":
+            if nr["verdict"] == "PASS" and pr["verdict"] == "FAIL":          # CLOSED means a real finding was fixed (FR-62)
                 row["verdict"], row["status"] = "CLOSED", "CLOSED"
                 row["detail"] = f"Closed on re-check: was {pr['verdict']} ({pr['found']}), now {nr['found']}."
                 row["suggestion"] = row["action"] = None
                 closed_n += 1
+            elif nr["verdict"] == "PASS":                                     # was only unreadable: now confirmed, nothing was wrong
+                row["detail"] = f"Confirmed on re-check (was unreadable; now {nr['found']})."
+                row["suggestion"] = row["action"] = None
             elif nr["verdict"] == "NOT_AUTOMATED":
                 row = dict(pr)
                 row["before_verdict"] = pr["verdict"]

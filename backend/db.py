@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import threading
 
-from sqlalchemy import Column, MetaData, String, Table, Text, create_engine, select
+from sqlalchemy import Column, MetaData, String, Table, Text, and_, create_engine, func, or_, select
 
 from .config import DATA_DIR, DATABASE_URL
 
@@ -49,15 +49,27 @@ def get_run(run_id: str) -> dict | None:
     return json.loads(row[0]) if row else None
 
 
-def list_runs(limit: int = 100) -> list[dict]:
+def list_runs(limit: int = 100, before: str | None = None) -> dict:
+    """One page of history, newest first; `before` = last run_id of the previous page.
+
+    Keyset paging (created_at, run_id): runs saved between two page loads cannot shift or repeat rows, and only one page of
+    payloads is ever read. Raises KeyError when `before` is not a stored run."""
+    q = select(runs.c.run_id, runs.c.payload).order_by(runs.c.created_at.desc(), runs.c.run_id.desc()).limit(limit + 1)
     with engine().connect() as c:
-        rows = c.execute(select(runs.c.payload).order_by(runs.c.created_at.desc()).limit(limit)).all()
+        if before is not None:
+            at = c.execute(select(runs.c.created_at).where(runs.c.run_id == before)).scalar()
+            if at is None:
+                raise KeyError(before)
+            q = q.where(or_(runs.c.created_at < at, and_(runs.c.created_at == at, runs.c.run_id < before)))
+        rows = c.execute(q).all()
+        total = c.execute(select(func.count()).select_from(runs)).scalar() or 0
+    more, rows = len(rows) > limit, rows[:limit]
     out = []
-    for (p,) in rows:
+    for _id, p in rows:
         r = json.loads(p)
         counts: dict[str, int] = {}
         for x in r["results"]:
             counts[x["verdict"]] = counts.get(x["verdict"], 0) + 1
         out.append({"run_id": r["run_id"], "parent_run_id": r.get("parent_run_id"), "project": r["project"], "created_at": r["created_at"],
                     "photo_file": r.get("photo_file"), "mode": r.get("mode"), "counts": counts, "total": len(r["results"])})
-    return out
+    return {"runs": out, "total": total, "next_cursor": rows[-1][0] if more else None}
