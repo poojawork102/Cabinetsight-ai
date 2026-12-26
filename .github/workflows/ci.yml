@@ -138,6 +138,7 @@ jobs:
           docker run -d --name cs-offline --network cs-offline cabinetsight:ci
           for i in $(seq 1 40); do docker exec cs-offline python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health')" && break || sleep 3; done
           docker exec cs-offline python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8000/api/health').read())"
+          docker exec cs-offline python -c "import json, urllib.request as u; h = json.load(u.urlopen('http://127.0.0.1:8000/api/health')); assert h['ocr_engine'].startswith('easyocr'), h"
       - name: Full Compose stack (nginx + api + Postgres), then replace the api container
         env: &compose
           POSTGRES_PASSWORD: ci-only-throwaway
@@ -148,6 +149,8 @@ jobs:
           curl -fsS -X POST localhost:8080/api/samples/set1/run -o run.json
           ID=$(jq -r .run_id run.json)
           curl -fsS localhost:8080/ | grep -q CabinetSight
+          curl -fsS localhost:8080/api/health | jq -e '.ocr_engine | startswith("easyocr")'
+          jq -e '[.results[] | select(.verdict == "PASS")] | length >= 10' run.json      # really reads labels, straight after start-up
           curl -fsS -H 'Accept-Encoding: gzip' -D - -o /dev/null localhost:8080/api/runs/$ID | grep -i 'content-encoding: gzip'
           # an inspection in progress while the container is replaced must still be saved
           curl -s -X POST localhost:8080/api/samples/set2/run -o /dev/null & sleep 1

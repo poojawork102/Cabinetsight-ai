@@ -41,8 +41,13 @@ export default function App() {
   const err = useCallback((m: string) => toast(m, 'err'), [toast]);
 
   useEffect(() => {
-    api.health().then(setHealth).catch((e) => { setHealth('down'); err((e as Error).message); });
+    // keep asking until the server is reachable and can read text, so a page opened during start-up corrects itself
+    let timer = 0, told = false;
+    const ask = () => api.health().then((h) => { setHealth(h); if (!h.ocr_engine) timer = window.setTimeout(ask, 5000); })
+      .catch((e) => { setHealth('down'); if (!told) { told = true; err((e as Error).message); } timer = window.setTimeout(ask, 5000); });
+    ask();
     api.checks().then((c) => setChecks(c.checks)).catch(() => setChecksFailed(true));
+    return () => window.clearTimeout(timer);
   }, [err]);
 
   const show = useCallback((r: Run) => {
@@ -81,10 +86,8 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <header className="top">
         <div className="brand">
-          <motion.svg width="28" height="28" viewBox="0 0 28 28" whileHover={{ rotate: 90 }} transition={{ type: 'spring', stiffness: 200 }}>
-            <rect x="2" y="2" width="24" height="24" rx="7" fill="#2f5bea" /><circle cx="14" cy="14" r="5" fill="none" stroke="#fff" strokeWidth="2.2" /><circle cx="14" cy="14" r="1.6" fill="#fff" />
-          </motion.svg>
-          <div><b>CabinetSight</b><span>Precision-first cabinet QC</span></div>
+          <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden><rect width="30" height="30" rx="5" fill="#0f4c5c" /><path d="M5 10h20M5 21h20" stroke="#7fb3bf" strokeWidth="1.6" /><rect x="7" y="6.5" width="4.5" height="7" fill="#fff" /><rect x="13" y="6.5" width="4.5" height="7" fill="#fff" /><rect x="19" y="6.5" width="4.5" height="7" fill="none" stroke="#f2b84b" strokeWidth="1.6" /><rect x="7" y="17.5" width="7" height="7" fill="#fff" /><rect x="16" y="17.5" width="7.5" height="7" fill="#fff" /></svg>
+          <b>CabinetSight</b>
         </div>
         <nav>
           {TABS.map((t) => (
@@ -95,8 +98,8 @@ export default function App() {
             </button>
           ))}
         </nav>
-        <motion.div className={`health ${health === 'down' ? 'bad' : health ? (ocrDown ? 'warn' : 'ok') : ''}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-          <i />{health === null ? 'checking…' : health === 'down' ? 'offline' : ocrDown ? 'OCR unavailable' : `online · ${health.ocr_engine}`}
+        <motion.div title={health && health !== 'down' ? `Text reader: ${health.ocr_engine ?? 'none'}` : undefined} className={`health ${health === 'down' ? 'bad' : health ? (ocrDown ? 'warn' : 'ok') : ''}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+          <i />{health === null ? 'Connecting' : health === 'down' ? 'Offline' : ocrDown ? 'Cannot read text' : 'Online'}
         </motion.div>
       </header>
       <main>
@@ -106,7 +109,7 @@ export default function App() {
             <Button variant="quiet" onClick={async () => { try { show(await api.demo()); } catch (e) { err((e as Error).message); } }}>Replay demo</Button>
           </motion.div>
         )}
-        {ocrDown && <motion.div className="notice" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>No OCR engine is installed, so every text check will report Unreadable (never Fail).</motion.div>}
+        {ocrDown && <motion.div className="notice" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>The text reader did not start, so labels cannot be read and most items would come back Unreadable. Restart CabinetSight; if this stays, check the logs.</motion.div>}
         <AnimatePresence mode="wait">
           <Screen key={view}>
             {view === 'new' && <NewInspection checks={checks} checksFailed={checksFailed} onRun={(r) => { show(r); toast('Inspection complete', 'ok'); }} onError={err} />}
@@ -115,7 +118,7 @@ export default function App() {
           </Screen>
         </AnimatePresence>
       </main>
-      <footer>CabinetSight runs on your machine. Photos and documents are not sent to any third party.</footer>
+      <footer>Runs on this computer. Your photos and documents never leave it.</footer>
       <Toasts items={toasts} dismiss={dismiss} />
     </MotionConfig>
   );

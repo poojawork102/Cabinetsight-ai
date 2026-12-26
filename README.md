@@ -28,7 +28,7 @@ The image builds the UI in a Node stage, is CPU-only, runs as a non-root user an
 ### Running it day to day
 | Task | Command |
 |---|---|
-| Use a published image instead of building | set `CABINETSIGHT_IMAGE=pooja102/cabinetsight` and `CABINETSIGHT_TAG=1.0.0` in `.env`, then `docker compose pull api` and `docker compose up -d --no-build` |
+| Use a published image instead of building | set `CABINETSIGHT_IMAGE=pooja102/cabinetsight` and `CABINETSIGHT_TAG=1.0.1` in `.env`, then `docker compose pull api` and `docker compose up -d --no-build` |
 | Go back to an earlier version | set the older `CABINETSIGHT_TAG`, then `docker compose up -d --no-build --wait`. Runs are kept: the database layout has not changed between versions |
 | Back up (photos, reports, history) | `docker compose run --rm backup` writes `backups/cabinetsight-<time>.tar.gz` and keeps the newest 7 |
 | Restore | `docker compose run --rm backup restore <file name>`. The current state is saved first as `before-restore-…` |

@@ -3,12 +3,15 @@
 All inference is local. The reader is created once per process (never per request)."""
 from __future__ import annotations
 
+import logging
 import os
 import threading
 from dataclasses import dataclass
 
 import cv2
 import numpy as np
+
+log = logging.getLogger("cabinetsight.ocr")
 
 
 @dataclass
@@ -36,13 +39,19 @@ class OCREngine:
         self.version: str = ""
         self._reader = None
         self._lock = threading.Lock()
+        self._init_lock = threading.Lock()
         self._init_done = False
 
     # -- lazy init -----------------------------------------------------
     def _init(self):
         if self._init_done:
             return
-        self._init_done = True
+        with self._init_lock:                      # loading takes seconds: other callers wait instead of seeing "no OCR"
+            if not self._init_done:
+                self._load()
+                self._init_done = True
+
+    def _load(self):
         order = ["paddle", "easyocr", "tesseract"] if self.prefer == "auto" else [self.prefer]
         for name in order:
             try:
@@ -62,8 +71,12 @@ class OCREngine:
                     continue
                 self.name = name
                 return
-            except Exception:
+            except ImportError:                    # optional engine that is not installed
                 self._reader, self.name = None, None
+            except Exception as exc:  # noqa: BLE001 - try the next engine, but never hide why this one failed
+                self._reader, self.name = None, None
+                log.warning("OCR engine failed to load", exc_info=exc, extra={"fields": {"engine": name}})
+        log.error("no OCR engine available: every text check will be UNREADABLE")
 
     @property
     def available(self) -> bool:
@@ -176,10 +189,12 @@ class OCREngine:
 
 
 _ENGINE: OCREngine | None = None
+_engine_lock = threading.Lock()
 
 
 def get_engine() -> OCREngine:
     global _ENGINE
-    if _ENGINE is None:
-        _ENGINE = OCREngine()
-    return _ENGINE
+    with _engine_lock:
+        if _ENGINE is None:
+            _ENGINE = OCREngine()
+        return _ENGINE

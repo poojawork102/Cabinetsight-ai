@@ -1,48 +1,119 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { useEffect, useRef, useState } from 'react';
 import { api, type CheckInfo, type MappingPreview, type Run } from '../api';
-import { Button, Card, Spinner } from './ui';
+import { Button, Card, Icon, Img } from './ui';
 
 type Slot = 'photo' | 'ga' | 'label_list' | 'wire_list' | 'checklist' | 'closeups';
-const SLOTS: { key: Slot; title: string; hint: string; accept: string; multiple?: boolean; required?: boolean }[] = [
-  { key: 'photo', title: 'Cabinet photo', hint: 'JPG, PNG or WebP · up to 25 MB', accept: 'image/*', required: true },
-  { key: 'ga', title: 'GA drawing', hint: 'PDF · device presence and order', accept: '.pdf,application/pdf' },
-  { key: 'label_list', title: 'Label list', hint: 'xlsx or csv', accept: '.xlsx,.csv' },
-  { key: 'wire_list', title: 'Wire list', hint: 'ferrules and colours · xlsx or csv', accept: '.xlsx,.csv' },
-  { key: 'checklist', title: 'Organiser checklist', hint: 'filled into the Excel report', accept: '.xlsx' },
-  { key: 'closeups', title: 'Terminal close-ups', hint: 'name by block, e.g. X3_closeup.jpg', accept: 'image/*', multiple: true },
+type SlotInfo = { key: Slot; title: string; hint: string; accept: string; multiple?: boolean };
+const PHOTO: SlotInfo = { key: 'photo', title: 'Cabinet photo', hint: 'JPG, PNG or WebP, up to 25 MB', accept: 'image/*' };
+const DOCS: SlotInfo[] = [
+  { key: 'ga', title: 'GA drawing', hint: 'PDF. Which devices belong where', accept: '.pdf,application/pdf' },
+  { key: 'label_list', title: 'Label list', hint: 'Excel or CSV. What each label should say', accept: '.xlsx,.csv' },
+  { key: 'wire_list', title: 'Wire list', hint: 'Excel or CSV. Ferrules and wire colours', accept: '.xlsx,.csv' },
+  { key: 'closeups', title: 'Terminal close-ups', hint: 'Named by block, like X3_closeup.jpg', accept: 'image/*', multiple: true },
+  { key: 'checklist', title: 'QC checklist', hint: 'Your Excel template, filled in for you', accept: '.xlsx' },
 ];
+/** Which document each requirement in the plug-in registry stands for. */
+const NEEDS: Record<string, { slot: Slot; text: string }> = {
+  ga: { slot: 'ga', text: 'GA drawing' }, labels: { slot: 'label_list', text: 'label list' }, wires: { slot: 'wire_list', text: 'wire list' },
+};
 
-function Dropzone({ slot, files, onChange }: { slot: (typeof SLOTS)[number]; files: File[]; onChange: (f: File[]) => void }) {
+function useDrop(slot: SlotInfo, files: File[], onChange: (f: File[]) => void) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const take = (list: FileList | null) => {
     if (!list || !list.length) return;
     onChange(slot.multiple ? [...files, ...Array.from(list)] : [list[0]]);
   };
+  return {
+    over,
+    zone: {
+      tabIndex: -1,
+      onClick: () => input.current?.click(),
+      onDragOver: (e: React.DragEvent) => { e.preventDefault(); setOver(true); },
+      onDragLeave: () => setOver(false),
+      onDrop: (e: React.DragEvent) => { e.preventDefault(); setOver(false); take(e.dataTransfer.files); },
+    },
+    field: <input ref={input} type="file" hidden accept={slot.accept} multiple={slot.multiple} onChange={(e) => { take(e.target.files); e.target.value = ''; }} />,
+  };
+}
+
+function Chips({ files, onChange }: { files: File[]; onChange: (f: File[]) => void }) {
   return (
-    <motion.div className={`drop ${over ? 'over' : ''} ${files.length ? 'filled' : ''}`} tabIndex={-1} whileHover={{ y: -2 }} whileTap={{ scale: 0.98 }}
-      onClick={() => input.current?.click()}
-      onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
-      onDrop={(e) => { e.preventDefault(); setOver(false); take(e.dataTransfer.files); }}
-      animate={over ? { scale: 1.03 } : { scale: 1 }}>
-      <div className="drop-title">{slot.title}{slot.required && <span className="req"> *</span>}</div>
-      <div className="drop-hint">{slot.hint}</div>
-      <div className="chips-files" onClick={(e) => e.stopPropagation()}>
-        <AnimatePresence initial={false}>
-          {files.map((f, i) => (
-            <motion.span key={f.name + i} className="file-chip" layout initial={{ opacity: 0, scale: 0.7 }} animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.7 }} transition={{ type: 'spring', stiffness: 500, damping: 30 }}>
-              <span className="file-name">{f.name}</span>
-              <button type="button" aria-label={`Remove ${f.name}`} onClick={() => onChange(files.filter((_, j) => j !== i))}>×</button>
-            </motion.span>
-          ))}
-        </AnimatePresence>
+    <AnimatePresence initial={false}>
+      {files.map((f, i) => (
+        <motion.span key={f.name + i} className="file-chip" layout initial={{ opacity: 0, scale: 0.7 }} animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.7 }} transition={{ type: 'spring', stiffness: 500, damping: 30 }} onClick={(e) => e.stopPropagation()}>
+          <span className="file-name">{f.name}</span>
+          <button type="button" aria-label={`Remove ${f.name}`} onClick={() => onChange(files.filter((_, j) => j !== i))}>×</button>
+        </motion.span>
+      ))}
+    </AnimatePresence>
+  );
+}
+
+function PhotoZone({ files, onChange, busy, elapsed }: { files: File[]; onChange: (f: File[]) => void; busy: boolean; elapsed: number }) {
+  const { over, zone, field } = useDrop(PHOTO, files, onChange);
+  const [url, setUrl] = useState<string | null>(null);
+  const file = files[0];
+  useEffect(() => {
+    if (!file) { setUrl(null); return; }
+    const u = URL.createObjectURL(file);
+    setUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [file]);
+  return (
+    <motion.div className={`drop photo-zone ${over ? 'over' : ''} ${url ? 'filled' : ''} ${busy ? 'busy' : ''}`} {...zone} animate={{ scale: over ? 1.01 : 1 }}>
+      <span className="corner tl" /><span className="corner tr" /><span className="corner bl" /><span className="corner br" />
+      <AnimatePresence>
+        {url && (
+          <motion.div key={url} className="photo-preview" initial={{ opacity: 0, scale: 1.03 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.35 }}>
+            <Img src={url} alt="The cabinet photo you chose" failText="No preview for this file. It can still be inspected if it is a JPG, PNG or WebP." />
+          </motion.div>
+        )}
+      </AnimatePresence>
+      {!url && !busy && (
+        <div className="photo-empty">
+          <Icon name="photo" size={34} />
+          <h3>Drop the {PHOTO.title.toLowerCase()} here</h3>
+          <p>{PHOTO.hint}</p>
+          <p className="photo-tips">For the best result: straight on, even light, no glare on the labels.</p>
+        </div>
+      )}
+      <div className="photo-bar">
+        <Chips files={files} onChange={onChange} />
+        <button type="button" className={`drop-cta ${url ? '' : 'solid'}`} aria-label={`${PHOTO.title}: choose a file`} disabled={busy}>{url ? 'Replace' : 'Choose a photo'}</button>
       </div>
-      <button type="button" className="drop-cta" aria-label={`${slot.title}: choose ${slot.multiple ? 'files' : 'a file'}`}>
-        {!files.length ? 'Click or drop a file' : slot.multiple ? 'Add another' : 'Replace'}</button>
-      <input ref={input} type="file" hidden accept={slot.accept} multiple={slot.multiple}
-        onChange={(e) => { take(e.target.files); e.target.value = ''; }} />
+      <AnimatePresence>
+        {busy && (
+          <motion.div className="scan" role="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={(e) => e.stopPropagation()}>
+            <span className="scan-line" />
+            <div className="scan-text"><b>Reading the cabinet</b><span>{elapsed < 60 ? 'Usually under a minute' : 'Large photos take longer'} · <i>{elapsed}s</i></span></div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      {field}
+    </motion.div>
+  );
+}
+
+function DocRow({ slot, files, onChange }: { slot: SlotInfo; files: File[]; onChange: (f: File[]) => void }) {
+  const { over, zone, field } = useDrop(slot, files, onChange);
+  return (
+    <motion.div className={`drop doc ${over ? 'over' : ''} ${files.length ? 'filled' : ''}`} {...zone} whileTap={{ scale: 0.99 }}>
+      <span className="doc-icon">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.span key={files.length ? 'ok' : 'no'} initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.4, opacity: 0 }} transition={{ duration: 0.14 }}>
+            <Icon name={files.length ? 'check' : slot.key} />
+          </motion.span>
+        </AnimatePresence>
+      </span>
+      <div className="doc-text">
+        <div className="drop-title">{slot.title}</div>
+        {files.length ? <div className="chips-files"><Chips files={files} onChange={onChange} /></div> : <div className="drop-hint">{slot.hint}</div>}
+      </div>
+      <button type="button" className="drop-cta" aria-label={`${slot.title}: choose ${slot.multiple ? 'files' : 'a file'}`}>{!files.length ? 'Add' : slot.multiple ? 'Add more' : 'Replace'}</button>
+      {field}
     </motion.div>
   );
 }
@@ -116,66 +187,72 @@ export default function NewInspection({ checks, checksFailed, onRun, onError }: 
     });
   };
 
+  const missing = (c: CheckInfo) => c.requires.map((r) => NEEDS[r]).filter((n) => n && !files[n.slot].length);
+  const ready = checks.filter((c) => isOn(c) && !missing(c).length).length;
+  const status = busy ? 'Inspection running'
+    : pending.length ? 'Confirm the columns below to continue'
+      : !files.photo.length ? 'Start with a photo of the cabinet'
+        : !selected.length ? 'Turn on at least one check'
+          : ready === selected.length ? `Ready: ${ready} of ${selected.length} checks can run`
+            : `${ready} of ${selected.length} checks can run. Add documents for the rest`;
+
   return (
-    <div className="stack">
-      <Card>
-        <div className="card-head"><div><h2>New inspection</h2>
-          <p className="muted">Add the cabinet photo. Each reference document you add switches on more checks.</p></div></div>
-        <form onSubmit={submit}>
-          <div className="grid">
-            {SLOTS.map((s) => <Dropzone key={s.key} slot={s} files={files[s.key]} onChange={(f) => setFiles((p) => ({ ...p, [s.key]: f }))} />)}
-          </div>
-          <AnimatePresence>
-            {LISTS.filter((k) => previews[k]?.needs_confirmation).map((k) => (
-              <MappingPanel key={k} kind={k} pv={previews[k]!} value={mapped[k] ?? {}} done={!!confirmed[k]}
-                onChange={(v) => { setMapped((m) => ({ ...m, [k]: v })); setConfirmed((c) => ({ ...c, [k]: false })); }}
-                onConfirm={() => setConfirmed((c) => ({ ...c, [k]: true }))} />
-            ))}
-          </AnimatePresence>
-          <div className="options">
-            <label className="field"><span>Project</span>
-              <input value={project} maxLength={120} onChange={(e) => setProject(e.target.value)} /></label>
-            <label className="field"><span>Profile</span>
-              <select value={profile} onChange={(e) => setProfile(e.target.value)}>
-                <option value="conservative">Conservative — fewest false alarms</option>
-                <option value="balanced">Balanced — fewer unreadables</option>
-              </select></label>
-          </div>
-          <div className="field"><span>Checks</span>
+    <form className="new" onSubmit={submit}>
+      <div className="page-head">
+        <h2>New inspection</h2>
+        <p>One photo is enough to start. Each document you add lets CabinetSight check more.</p>
+      </div>
+      <div className="workbench">
+        <PhotoZone files={files.photo} onChange={(f) => setFiles((p) => ({ ...p, photo: f }))} busy={!!busy} elapsed={elapsed} />
+        <div className="side">
+          <Card className="docs">
+            <h3>Documents <small>optional</small></h3>
+            {DOCS.map((s) => <DocRow key={s.key} slot={s} files={files[s.key]} onChange={(f) => setFiles((p) => ({ ...p, [s.key]: f }))} />)}
+          </Card>
+          <Card className="checks" delay={0.05}>
+            <h3>Checks</h3>
             <div className="chips">
               {checksFailed && <span className="muted small">The list of checks could not be loaded. The default checks will run.</span>}
-              {checks.map((c) => (
-                <motion.button type="button" key={c.id} className={`chip ${isOn(c) ? 'on' : ''}`} whileTap={{ scale: 0.92 }}
-                  aria-pressed={isOn(c)} onClick={() => toggle(c)} title={`${c.id} v${c.version}${c.enabled ? '' : ' (experimental)'}`}>
-                  <motion.span className="tick" animate={{ scale: isOn(c) ? 1 : 0, width: isOn(c) ? 14 : 0 }}>✓</motion.span>
-                  {c.name}{!c.enabled && <em> · experimental</em>}
-                </motion.button>
-              ))}
+              {checks.map((c) => {
+                const need = missing(c);
+                return (
+                  <motion.button type="button" key={c.id} className={`chip ${isOn(c) ? 'on' : ''} ${need.length ? 'waiting' : ''}`} whileTap={{ scale: 0.95 }}
+                    aria-pressed={isOn(c)} onClick={() => toggle(c)} title={`${c.id} v${c.version}`}>
+                    <span className="tick"><motion.span initial={false} animate={{ scale: isOn(c) ? 1 : 0 }} transition={{ type: 'spring', stiffness: 600, damping: 26 }}><Icon name="check" size={12} /></motion.span></span>
+                    <span>{c.name}</span>
+                    <em>{!c.enabled ? 'experimental' : need.length ? `needs ${need[0].text}` : 'ready'}</em>
+                  </motion.button>
+                );
+              })}
             </div>
-          </div>
-          <div className="actions-row">
-            <Button type="button" variant="ghost" onClick={sample} disabled={!!busy}>Try a sample cabinet</Button>
-            <Button type="submit" variant="primary" disabled={!!busy || pending.length > 0}>{busy === 'run' ? 'Running…' : pending.length ? 'Confirm columns to run' : 'Run inspection'}</Button>
-          </div>
-        </form>
-        <AnimatePresence>
-          {busy && (
-            <motion.div className="progress" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}>
-              <div className="progress-row"><Spinner /><span>Reading the cabinet — OCR on a CPU can take up to a minute</span><span className="muted">{elapsed}s</span></div>
-              <div className="bar"><motion.div className="bar-fill" animate={{ x: ['-100%', '100%'] }} transition={{ repeat: Infinity, duration: 1.4, ease: 'easeInOut' }} /></div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </Card>
-      <Card delay={0.08} className="tips">
-        <h3>Capture guide</h3>
-        <ul>
-          <li>Shoot square-on with the panel filling the frame, even light, no flash glare on labels.</li>
-          <li>Add a close-up for every terminal block whose ferrules you want checked.</li>
-          <li>CabinetSight answers <b>Pass</b>, <b>Fail</b> or <b>Unreadable</b>. If it cannot read something it says so and tells you how to re-shoot it — it never guesses.</li>
-        </ul>
-      </Card>
-    </div>
+          </Card>
+        </div>
+      </div>
+      <AnimatePresence>
+        {LISTS.filter((k) => previews[k]?.needs_confirmation).map((k) => (
+          <MappingPanel key={k} kind={k} pv={previews[k]!} value={mapped[k] ?? {}} done={!!confirmed[k]}
+            onChange={(v) => { setMapped((m) => ({ ...m, [k]: v })); setConfirmed((c) => ({ ...c, [k]: false })); }}
+            onConfirm={() => setConfirmed((c) => ({ ...c, [k]: true }))} />
+        ))}
+      </AnimatePresence>
+      <div className="dock">
+        <label className="field name"><span>Name</span><input value={project} maxLength={120} onChange={(e) => setProject(e.target.value)} /></label>
+        <fieldset className="seg"><legend>Strictness</legend>
+          {[['conservative', 'Careful', 'Fewest false alarms'], ['balanced', 'Balanced', 'Fewer unreadable items']].map(([v, t, h]) => (
+            <label key={v} className={profile === v ? 'on' : ''} title={h}>
+              <input type="radio" name="profile" checked={profile === v} onChange={() => setProfile(v)} />
+              {profile === v && <motion.span layoutId="seg" className="seg-pill" transition={{ type: 'spring', stiffness: 500, damping: 36 }} />}
+              <span>{t}</span>
+            </label>
+          ))}
+        </fieldset>
+        <p className="dock-status" aria-live="polite">{status}</p>
+        <div className="dock-actions">
+          <Button type="button" variant="ghost" onClick={sample} disabled={!!busy}>Try a sample cabinet</Button>
+          <Button type="submit" variant="primary" disabled={!!busy || pending.length > 0}>{busy === 'run' ? 'Running…' : pending.length ? 'Confirm columns to run' : 'Run inspection'}</Button>
+        </div>
+      </div>
+    </form>
   );
 }
 
@@ -189,17 +266,17 @@ function MappingPanel({ kind, pv, value, done, onChange, onConfirm }: {
     <motion.div className={`mapping ${done ? 'done' : ''}`} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}>
       <div className="mapping-inner">
         <div className="mapping-head"><b>Confirm the {KIND_LABEL[kind]} columns</b>
-          <span className="muted small">Auto-mapping is {Math.round(pv.confidence * 100)}% sure — check it once; the choice is remembered for files with the same headers.</span></div>
+          <span className="muted small">Auto-mapping is {Math.round(pv.confidence * 100)}% sure. Check it once and it is remembered for files with the same headings.</span></div>
         <div className="mapping-grid">
           {pv.fields.map((f) => (
             <label key={f.name} className="field"><span>{f.name.replace('_', ' ')}{f.required && <span className="req"> *</span>}</span>
               <select value={value[f.name] ?? ''} onChange={(e) => { const n = { ...value }; if (e.target.value) n[f.name] = e.target.value; else delete n[f.name]; onChange(n); }}>
-                <option value="">— not in file —</option>
+                <option value="">Not in this file</option>
                 {pv.headers.map((h) => <option key={h} value={h}>{h}</option>)}
               </select></label>
           ))}
         </div>
-        <div className="actions-row tight"><Button type="button" variant={done ? 'quiet' : 'primary'} disabled={missing || done} onClick={onConfirm}>{done ? '✓ Confirmed' : 'Confirm mapping'}</Button></div>
+        <div className="actions-row tight"><Button type="button" variant={done ? 'quiet' : 'primary'} disabled={missing || done} onClick={onConfirm}>{done ? 'Confirmed' : 'Confirm mapping'}</Button></div>
       </div>
     </motion.div>
   );
