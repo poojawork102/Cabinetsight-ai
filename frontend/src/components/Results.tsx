@@ -25,9 +25,11 @@ export default function Results({ run, onRecheck, rechecking, onToast }: {
   const seconds = run.timings?.total_s ?? run.timings?.total;
 
   const fails = counts.FAIL ?? 0, unread = counts.UNREADABLE ?? 0;
-  const [tone, headline] = fails ? ['FAIL', `${fails} ${fails === 1 ? 'fault' : 'faults'} found`]
-    : unread ? ['UNREADABLE', `No faults found. ${unread} ${unread === 1 ? 'item needs' : 'items need'} a clearer photo`]
-      : ['PASS', 'No faults found'];
+  const checked = run.results.length - (counts.NOT_AUTOMATED ?? 0);
+  const [tone, headline] = !checked ? ['NOT_AUTOMATED', 'Nothing was checked. Add a drawing or a list to compare the photo with']
+    : fails ? ['FAIL', `${fails} ${fails === 1 ? 'fault' : 'faults'} found`]
+    : unread ? ['UNREADABLE', `${unread} of ${checked} items could not be read${unread < checked ? '. No faults in the rest' : ''}`]
+      : ['PASS', `All ${checked} items are correct`];
   // several findings can share one box (a device and its label): the first one lies on top and carries the number
   const marks = run.results.filter((r) => r.box).sort((a, b) => b.row_no - a.row_no);
   const first = new Map(marks.map((r) => [String(r.box), r]));

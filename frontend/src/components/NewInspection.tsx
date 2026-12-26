@@ -158,6 +158,9 @@ export default function NewInspection({ checks, checksFailed, onRun, onError }: 
   const isOn = (c: CheckInfo) => active.has(c.id);
   const noChecks = checks.length > 0 && !selected.length;      // an empty selection would otherwise mean "all defaults" to the API
 
+  const missing = (c: CheckInfo) => c.requires.map((r) => NEEDS[r]).filter((n) => n && !files[n.slot].length);
+  const ready = checks.filter((c) => isOn(c) && !missing(c).length).length;
+
   const start = async (kind: 'run' | 'sample', fn: () => Promise<Run>) => {
     setBusy(kind); setElapsed(0);
     const t0 = Date.now();
@@ -171,6 +174,7 @@ export default function NewInspection({ checks, checksFailed, onRun, onError }: 
     if (!files.photo.length) { onError('Add a cabinet photo first.'); return; }
     if (pending.length) { onError('Please confirm the column mapping first.'); return; }
     if (noChecks) { onError('Select at least one check.'); return; }
+    if (checks.length && !ready) { onError('Add at least one document, such as the GA drawing. Without it there is nothing to compare the photo with.'); return; }
     const fd = new FormData();
     (['photo', 'ga', 'label_list', 'wire_list', 'checklist'] as Slot[]).forEach((k) => files[k][0] && fd.append(k, files[k][0]));
     files.closeups.forEach((f) => fd.append('closeups', f));
@@ -187,12 +191,11 @@ export default function NewInspection({ checks, checksFailed, onRun, onError }: 
     });
   };
 
-  const missing = (c: CheckInfo) => c.requires.map((r) => NEEDS[r]).filter((n) => n && !files[n.slot].length);
-  const ready = checks.filter((c) => isOn(c) && !missing(c).length).length;
   const status = busy ? 'Inspection running'
     : pending.length ? 'Confirm the columns below to continue'
       : !files.photo.length ? 'Start with a photo of the cabinet'
         : !selected.length ? 'Turn on at least one check'
+          : !ready ? 'Add a document to compare the photo with'
           : ready === selected.length ? `Ready: ${ready} of ${selected.length} checks can run`
             : `${ready} of ${selected.length} checks can run. Add documents for the rest`;
 
@@ -200,13 +203,13 @@ export default function NewInspection({ checks, checksFailed, onRun, onError }: 
     <form className="new" onSubmit={submit}>
       <div className="page-head">
         <h2>New inspection</h2>
-        <p>One photo is enough to start. Each document you add lets CabinetSight check more.</p>
+        <p>Add a photo of the cabinet and the documents it should match.</p>
       </div>
       <div className="workbench">
         <PhotoZone files={files.photo} onChange={(f) => setFiles((p) => ({ ...p, photo: f }))} busy={!!busy} elapsed={elapsed} />
         <div className="side">
           <Card className="docs">
-            <h3>Documents <small>optional</small></h3>
+            <h3>Documents <small>at least one</small></h3>
             {DOCS.map((s) => <DocRow key={s.key} slot={s} files={files[s.key]} onChange={(f) => setFiles((p) => ({ ...p, [s.key]: f }))} />)}
           </Card>
           <Card className="checks" delay={0.05}>

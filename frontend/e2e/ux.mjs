@@ -115,6 +115,19 @@ const parts = {
     check(b.y + b.height <= 786, 'Run inspection is on screen without scrolling');
     await page.close();
   },
+  async honest() {
+    const page = await open();
+    const show = async (results) => {
+      await page.route('**/api/runs/' + ID[0], (r) => r.fulfill({ json: { ...full(0), results } }));
+      await page.goto('about:blank'); await page.goto(`${BASE}/#/runs/${ID[0]}`); await soon(page, '.verdict-line');
+      return page.locator('.verdict-line').textContent();
+    };
+    const as = (...v) => run.results.slice(0, v.length).map((r, i) => ({ ...r, verdict: v[i] }));
+    check(/^Nothing was checked/.test(await show(as('NOT_AUTOMATED', 'NOT_AUTOMATED'))), 'a run that checked nothing never says "no faults"');
+    check(/^2 of 3 items could not be read/.test(await show(as('UNREADABLE', 'UNREADABLE', 'PASS'))), 'unread items lead the headline');
+    check(/^1 fault found/.test(await show(as('FAIL', 'PASS', 'UNREADABLE'))) && /^All 2 items/.test(await show(as('PASS', 'PASS', 'NOT_AUTOMATED'))), 'faults and clean results are named as such');
+    await page.close();
+  },
   async busy() {
     const page = await open({ busy: true });
     await soon(page, '.chip');
