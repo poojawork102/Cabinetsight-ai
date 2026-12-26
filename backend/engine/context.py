@@ -39,8 +39,10 @@ class InspectionContext:
         seen = set()
         if self.ga and self.ga.devices:
             flat = {k: i for i, k in enumerate(k for r in self.ga.rails for k in r)}
+            aspect = self.ga.raster.shape[1] / self.ga.raster.shape[0] if self.ga.raster is not None else 1.0
             for d in self.ga.devices:
-                exp.append(Expected(d.key, d.tag, flat[d.key], d.rail))
+                x, y, w, h = d.bbox_norm
+                exp.append(Expected(d.key, d.tag, flat[d.key], d.rail, ((x + w / 2) * aspect, y + h / 2, w * aspect, h)))
                 seen.add(d.tag)
         n = len(exp)
         for lab in self.labels:

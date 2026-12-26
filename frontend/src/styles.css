@@ -89,7 +89,7 @@ input:not([type]):focus, select:focus { outline: none; border-color: var(--accen
 
 /* results */
 .result-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; } .result-title { flex: 1; min-width: 260px; } .result-title h2 { font-size: 16px; font-weight: 500; letter-spacing: 0; margin: 2px 0 1px; } .verdict-line { font-size: 25px; font-weight: 600; letter-spacing: -.018em; line-height: 1.2; text-wrap: balance; }
-.verdict-mark { flex: none; width: 54px; height: 54px; border-radius: var(--r); display: grid; place-items: center; color: #fff; background: var(--pass); } .verdict-mark.NOT_AUTOMATED { background: var(--na); } .verdict-mark.FAIL { background: var(--fail); } .verdict-mark.UNREADABLE { background: var(--unr-line); color: #2b1d00; }
+.verdict-mark { flex: none; width: 54px; height: 54px; border-radius: var(--r); display: grid; place-items: center; color: #fff; background: var(--pass); } .verdict-mark.NOT_AUTOMATED { background: var(--na); } .verdict-mark.CLOSED { background: var(--closed); } .verdict-mark.FAIL { background: var(--fail); } .verdict-mark.UNREADABLE { background: var(--unr-line); color: #2b1d00; }
 .split { display: grid; grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .photo-card { position: sticky; top: 74px; padding: 12px; } .photo-tools { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0 4px 10px; }
 .stage { position: relative; line-height: 0; border-radius: 5px; overflow: hidden; background: #dfe3de; } .stage img { width: 100%; height: auto; display: block; } .markers { position: absolute; inset: 0; }

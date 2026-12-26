@@ -206,6 +206,6 @@ def run_sample(sample_id: str, checks: str = Form(""), profile: str = Form("cons
              "wire_list": (f"{sample_id}_wire_list.xlsx", (d / f"{sample_id}_wire_list.xlsx").read_bytes()),
              "label_list": (f"{sample_id}_label_list.xlsx", (d / f"{sample_id}_label_list.xlsx").read_bytes())}
     try:
-        return R.create_run(files, [], f"Sample cabinet {sample_id}", [c for c in checks.split(",") if c.strip()] or None, profile, None)
+        return R.create_run(files, [], "Sample cabinet with planted faults" if sample_id == "set0" else f"Sample cabinet {sample_id}", [c for c in checks.split(",") if c.strip()] or None, profile, None)
     except Exception as e:  # noqa: BLE001
         _fail(e)

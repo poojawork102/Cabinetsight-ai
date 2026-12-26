@@ -12,7 +12,6 @@ const check = (cond, m) => { console.log(cond ? 'ok   -' : 'FAIL -', m); if (!co
 
 const id = (i) => `CS-261226-${i.toString(16).toUpperCase().padStart(4, '0')}`;
 Object.assign(run, { run_id: id(59), photo_url: `/api/runs/${id(59)}/photo` });
-run.perception.photo_size = [1200, 900];
 const all = Array.from({ length: 60 }, (_, k) => ({ run_id: id(59 - k), project: `Cabinet ${59 - k}`, created_at: '2026-12-26T09:00:00+00:00', counts: { PASS: 3 }, total: 3 }));
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--no-sandbox'] });

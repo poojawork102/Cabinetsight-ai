@@ -17,11 +17,11 @@ OUT = ROOT / "frontend" / "public" / "demo"
 def main() -> None:
     os.environ.setdefault("CABINETSIGHT_DATA", tempfile.mkdtemp(prefix="cs-demo-"))
     from backend.engine import runs as R
-    d = ROOT / "assets" / "test-inputs" / "set1"
-    files = {"photo": ("set1_photo.jpg", (d / "set1_photo.jpg").read_bytes()),
-             "ga": ("set1_ga_drawing.pdf", (d / "set1_ga_drawing.pdf").read_bytes()),
-             "wire_list": ("set1_wire_list.xlsx", (d / "set1_wire_list.xlsx").read_bytes()),
-             "label_list": ("set1_label_list.xlsx", (d / "set1_label_list.xlsx").read_bytes())}
+    d = ROOT / "assets" / "test-inputs" / "set0"
+    files = {"photo": ("set0_photo.jpg", (d / "set0_photo.jpg").read_bytes()),
+             "ga": ("set0_ga_drawing.pdf", (d / "set0_ga_drawing.pdf").read_bytes()),
+             "wire_list": ("set0_wire_list.xlsx", (d / "set0_wire_list.xlsx").read_bytes()),
+             "label_list": ("set0_label_list.xlsx", (d / "set0_label_list.xlsx").read_bytes())}
     run = R.create_run(files, [], "Demo replay (recorded sample cabinet)", None, "conservative", None, persist=True)
     src = R.run_dir(run["run_id"])
     if OUT.exists():
