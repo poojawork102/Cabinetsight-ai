@@ -34,3 +34,6 @@ Thumbs.db
 # frontend
 frontend/dist/
 frontend/node_modules/
+
+# local backups contain cabinet photos
+backups/

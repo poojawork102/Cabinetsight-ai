@@ -43,6 +43,14 @@ def _rows(run):
         yield r
 
 
+def _as_text(ws, first_col: int = 1) -> None:
+    """We never write formulas, so a value starting with '=' came from a user or a file: show it, never execute it."""
+    for row in ws.iter_rows(min_col=first_col):
+        for c in row:
+            if c.data_type == "f":
+                c.data_type = "s"
+
+
 def build_xlsx(run: dict, folder: Path, template: bytes | None = None) -> Path:
     if template:
         wb = load_workbook(io.BytesIO(template))
@@ -65,6 +73,7 @@ def build_xlsx(run: dict, folder: Path, template: bytes | None = None) -> Path:
                 vals = ("NOT_AUTOMATED", "No automated check maps to this row", "", "")
             for j, v in enumerate(vals, start=col0):
                 ws.cell(i, j, v)
+        _as_text(ws, col0)                                      # the organiser's own columns (and formulas) stay as they are
         ws = wb.create_sheet("CabinetSight")
     else:
         wb = Workbook()
@@ -104,6 +113,8 @@ def build_xlsx(run: dict, folder: Path, template: bytes | None = None) -> Path:
         tools.append(list(t))
     meta.column_dimensions["A"].width, meta.column_dimensions["B"].width = 36, 90
     tools.column_dimensions["A"].width, tools.column_dimensions["B"].width, tools.column_dimensions["C"].width = 34, 36, 70
+    for sheet in (ws, meta, tools):
+        _as_text(sheet)
     out = folder / "report.xlsx"
     wb.save(out)
     return out

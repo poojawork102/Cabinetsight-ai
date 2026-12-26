@@ -62,16 +62,20 @@ export default function NewInspection({ checks, checksFailed, onRun, onError }: 
   const timer = useRef<number | undefined>(undefined);
 
   const LISTS = ['label_list', 'wire_list', 'checklist'] as const;
+  const previewed = useRef<Record<string, File | undefined>>({});
   useEffect(() => {
     LISTS.forEach((k) => {
       const f = files[k][0];
+      if (previewed.current[k] === f) return;         // only the list that changed: confirming the others stays valid
+      previewed.current[k] = f;
       setConfirmed((c) => ({ ...c, [k]: false }));
       if (!f) { setPreviews((p) => ({ ...p, [k]: null })); return; }
       api.previewList(k, f).then((pv) => {
+        if (previewed.current[k] !== f) return;       // a newer file was chosen meanwhile
         setPreviews((p) => ({ ...p, [k]: pv }));
         setMapped((m) => ({ ...m, [k]: Object.fromEntries(pv.fields.filter((x) => x.header).map((x) => [x.name, x.header as string])) }));
         setConfirmed((c) => ({ ...c, [k]: !pv.needs_confirmation }));
-      }).catch((e) => { setPreviews((p) => ({ ...p, [k]: null })); onError((e as Error).message); });
+      }).catch((e) => { if (previewed.current[k] !== f) return; setPreviews((p) => ({ ...p, [k]: null })); onError((e as Error).message); });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [files.label_list[0], files.wire_list[0], files.checklist[0]]);

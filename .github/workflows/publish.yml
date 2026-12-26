@@ -1,0 +1,57 @@
+name: Publish to Docker Hub
+
+# Started by hand (Actions -> Publish to Docker Hub -> Run workflow). Needs two repository secrets:
+# DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a Docker Hub access token with Read & Write).
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish, e.g. 1.0.0. An existing version is never overwritten."
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency: publish
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ inputs.version }}
+      IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/cabinetsight
+    steps:
+      - uses: actions/checkout@v4
+      - name: Only tested commits of master may be published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "$GITHUB_REF" = refs/heads/master ] || { echo "::error::Run this from the master branch"; exit 1; }
+          echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::Version must look like 1.0.0"; exit 1; }
+          OK=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&branch=master&status=success" --jq .total_count)
+          [ "$OK" -gt 0 ] || { echo "::error::CI has not passed on this commit yet"; exit 1; }
+      - name: Log in
+        env:
+          USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          [ -n "$USERNAME" ] && [ -n "$TOKEN" ] || { echo "::error::Add the DOCKERHUB_USERNAME and DOCKERHUB_TOKEN secrets first"; exit 1; }
+          echo "$TOKEN" | docker login -u "$USERNAME" --password-stdin
+          if docker manifest inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then echo "::error::$VERSION is already published"; exit 1; fi
+      - name: Build
+        run: |
+          docker build -t "$IMAGE:$VERSION" -t "$IMAGE:latest" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "org.opencontainers.image.version=$VERSION" .
+      - name: Smoke test exactly what will be pushed
+        run: |
+          docker run -d --name cs -p 127.0.0.1:8000:8000 "$IMAGE:$VERSION"
+          for i in $(seq 1 40); do curl -fsS localhost:8000/api/health && break || sleep 3; done
+          curl -fsS -X POST localhost:8000/api/samples/set1/run | jq -e '.results | length > 0'
+      - name: Push
+        run: |
+          docker push "$IMAGE:$VERSION"
+          docker push "$IMAGE:latest"
+          echo "Published \`$IMAGE:$VERSION\` from $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
