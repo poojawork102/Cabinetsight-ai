@@ -65,12 +65,23 @@ def main(argv=None) -> int:
         faulty = f.any_fault()
         for cid, sec in (run.get("timings", {}).get("checks") or {}).items():
             check_time[cid].append(sec)
-        for r in run["results"]:
+        for r in sorted(run["results"], key=lambda r: r["item"] != "shortage"):
             key = (r["check_id"], r["item"])
             v = r["verdict"]
             cc = per_check[r["check_id"]]
             cc[v] += 1
             exp = truth.get(key)
+            if r["item"] == "shortage":                       # "at least N of these are missing": right if that many really are
+                named = sum(x["verdict"] == "FAIL" and x["item"] in f.remove for x in run["results"])
+                n = len(f.remove) - named
+                right = n > 0 and (r["found"] == f"At least {n} missing" or (r["found"].endswith("missing") and sum(t in r["found"] for t in f.remove) == n))
+                stats["TP" if right else "FP"] += 1
+                (check_tp if right else check_fp)[r["check_id"]] += 1
+                if right:
+                    truth = {k: v for k, v in truth.items() if not (k[0] == "ga_presence" and k[1] in f.remove)}
+                else:
+                    false_alarms.append((label, r["check_id"], r["name"], r["found"], r.get("reason_code")))
+                continue
             if not faulty and not (f.tilt or f.blur or f.dark != 1 or f.glare or f.real or f.persp or f.noise or f.jpeg or f.shadow or f.cast):
                 stats["golden_items"] += 1
                 stats["golden_unreadable"] += v == "UNREADABLE"

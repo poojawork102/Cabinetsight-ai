@@ -17,7 +17,7 @@ MAX_UPLOAD_MB = int(os.environ.get("CABINETSIGHT_MAX_UPLOAD_MB", "25"))
 MAX_PENDING_RUNS = max(1, int(os.environ.get("CABINETSIGHT_MAX_PENDING_RUNS", "4")))
 ALLOWED_ORIGINS = [o.strip() for o in os.environ.get(
     "CABINETSIGHT_CORS", "http://localhost:8000,http://127.0.0.1:8000,http://localhost:5173").split(",") if o.strip()]
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 MAPPING_CONFIRM_THRESHOLD = float(os.environ.get("CABINETSIGHT_MAPPING_THRESHOLD", "0.8"))   # FR-15
 
 

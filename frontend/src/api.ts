@@ -73,4 +73,4 @@ export const api = {
 export const VERDICT_LABEL: Record<Verdict | 'ALL', string> = {
   ALL: 'All', PASS: 'Pass', FAIL: 'Fail', UNREADABLE: 'Unreadable', CLOSED: 'Closed', NOT_AUTOMATED: 'Not automated',
 };
-export const VERDICT_ORDER: Verdict[] = ['FAIL', 'UNREADABLE', 'PASS', 'CLOSED', 'NOT_AUTOMATED'];
+export const VERDICT_ORDER: Verdict[] = ['FAIL', 'UNREADABLE', 'CLOSED', 'PASS', 'NOT_AUTOMATED'];

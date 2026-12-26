@@ -16,9 +16,10 @@ from scipy.optimize import linear_sum_assignment
 from ..config import Profile
 from ..cv.ocr_engine import TextDet
 from ..cv.perception import Box, Perception
+from .layout import activity, fit_layout, smooth
 from .textutil import clean, is_tag, sim
 
-CONFUSABLE_PAIRS = {frozenset(p) for p in ("0O", "1I", "1L", "IL", "2Z", "5S", "8B", "6G", "UV", "0D", "0Q", "CG")}
+CONFUSABLE_PAIRS = {frozenset(p) for p in ("0O", "1I", "1L", "IL", "2Z", "5S", "8B", "6G", "UV", "0D", "0Q", "CG", "OQ", "DO", "OG", "EF", "PR", "KX", "VY", "MN", "HN", "1T", "7T", "4A")}
 
 # states
 FOUND, LOWCONF, SLOT_WRONG, SLOT_FLAT, SLOT_ILLEGIBLE, AMBIGUOUS, MISSING, UNDECIDED = (
@@ -31,6 +32,7 @@ class Expected:
     tag: str
     idx: int = -1          # flat GA index (-1 when no drawing)
     rail: int = -1
+    pos: tuple[float, float, float, float] | None = None      # centre x, centre y, width, height on the drawing (height = 1)
 
 
 @dataclass
@@ -72,6 +74,8 @@ class Assignment:
     extras: list[Extra] = field(default_factory=list)
     coverage: float = 0.0
     gates: dict = field(default_factory=dict)
+    shortage: int = 0                                    # devices that are certainly missing although we cannot say which
+    shortage_among: list[Match] = field(default_factory=list)
 
 
 def _edit_is_confusable(a: str, b: str) -> bool:
@@ -227,8 +231,21 @@ def assign(perc: Perception, expected: list[Expected], profile: Profile, ordered
     gates = {"ocr_ok": ocr_ok, "sharp_ok": not q.blurred, "coverage": round(out.coverage, 3),
              "coverage_ok": out.coverage >= profile.min_coverage, "unreadable_boxes": len(unk_items)}
     out.gates = gates
+    # devices clearly read in the photo that the drawing does not have: two or more mean it is probably another cabinet's drawing
+    by_list = sum(m.state == FOUND and m.exp.pos is None for m in out.matches.values()) if ordered else 0
+    strangers = by_list + sum(b.text_conf >= 0.8 and is_tag(b.text) and id(b) not in used_boxes
+                              and all(sim(b.text, e.tag) < 0.99 and not _edit_is_confusable(b.text, e.tag) for e in expected)
+                              and not any(sim(b.text, t) >= 0.8 for t in (ignore_texts or ())) for b in boxes if b.text)
+    slots = _check_slots(perc, out, unk_items, unmatched) if ordered and strangers < 2 and ocr_ok and not q.blurred and q.glare <= 0.003 else None
     for m in out.matches.values():
-        if m.state == MISSING:
+        if slots is not None and m.exp.key in slots and m.state not in (SLOT_WRONG, SLOT_FLAT):             # the drawing says where to look, and we looked
+            blank, place = slots[m.exp.key]
+            if blank:
+                m.state, m.why, m.region, m.box, m.det = MISSING, "", place, None, None      # the proof is the empty place itself
+            elif m.state == MISSING:
+                m.state, m.why = UNDECIDED, "OCCLUDED"
+                m.note = "Something is visible where this device should be but it could not be read, so it cannot be called missing."
+        elif m.state == MISSING:
             if not ocr_ok:
                 m.state, m.why = UNDECIDED, "OCR_UNAVAILABLE"
             elif q.blurred:
@@ -240,10 +257,13 @@ def assign(perc: Perception, expected: list[Expected], profile: Profile, ordered
             elif not gates["coverage_ok"]:
                 m.state, m.why = UNDECIDED, "OUT_OF_FRAME"
             else:
+                if strangers >= 2:
+                    m.state, m.why = UNDECIDED, "OUT_OF_FRAME"
+                    m.note = f"The photo shows {strangers} devices that are not on this drawing. Check that it is the right drawing and revision."
                 # a mid-quality partial read of this very tag is not "missing"
-                if m.det is not None and m.sim >= 0.75:
+                elif m.det is not None and m.sim >= 0.75:
                     m.state, m.why = UNDECIDED, "LOW_OCR"
-                elif not _looks_empty(perc, _expected_region(m, out.matches, perc)):
+                elif not _photo_is_clean(perc, out) or _unexplained_device(perc) or not _looks_empty(perc, _expected_region(m, out.matches, perc)):
                     m.state, m.why = UNDECIDED, "OCCLUDED"
                     m.note = "Something is visible where this device should be but it could not be read, so it cannot be called missing."
         elif m.state in (SLOT_WRONG, SLOT_FLAT):
@@ -259,6 +279,17 @@ def assign(perc: Perception, expected: list[Expected], profile: Profile, ordered
         if m.state == UNDECIDED and not m.why:
             m.why = "OCR_UNAVAILABLE" if not ocr_ok else ("BLUR" if q.blurred else "LOW_OCR")
         m.region = _expected_region(m, out.matches, perc)
+
+    # ---- 3b. certain shortage: more devices unaccounted for than unread boxes anywhere in the photo ------------
+    drawn = [m for m in out.matches.values() if m.exp.pos is not None]
+    drawn_open = [m for m in unmatched if m.exp.pos is not None]
+    open_ = [m for m in drawn_open if m.state in (AMBIGUOUS, UNDECIDED)]
+    short = len(drawn_open) - sum(m.state == MISSING for m in drawn_open) - len(unk_items)
+    located = sum(m.state == FOUND or (m.state == LOWCONF and m.sim >= 0.99) for m in drawn)
+    if (slots is None and strangers < 2 and ordered and 0 < short <= len(open_) and ocr_ok and not q.blurred and q.glare <= 0.003
+            and located >= max(3, 0.5 * len(drawn)) and not any(m.det is not None and m.sim >= 0.75 for m in open_)
+            and _photo_is_clean(perc, out) and not _unexplained_device(perc)):
+        out.shortage, out.shortage_among = short, sorted(open_, key=lambda m: m.exp.idx)
 
     # ---- 4. order on each GA rail --------------------------------------------------
     if ordered and ocr_ok and gates["coverage_ok"]:
@@ -286,13 +317,10 @@ def assign(perc: Perception, expected: list[Expected], profile: Profile, ordered
             y1 = max((x.box.y + x.box.h if x.box else x.det.bbox[1] + x.det.bbox[3]) for x in ms_photo)
             exp_order = [e.key for e in sorted(rail_keys[rail], key=lambda e: e.idx)]
             sw = None
-            if len(moved) == 2:
-                a, b = moved
-                ia, ib = [i for i, x in enumerate(ms_photo) if x.exp.key in moved]
-                trial = [x.exp.idx for x in ms_photo]
-                trial[ia], trial[ib] = trial[ib], trial[ia]
-                if trial == sorted(trial):
-                    sw = (a, b)
+            off = [i for i, (got, want) in enumerate(zip(exp_idx, sorted(exp_idx))) if got != want]
+            if len(off) == 2:                    # exchanging exactly these two restores the drawn order (FR-32)
+                sw = (ms_photo[off[1]].exp.key, ms_photo[off[0]].exp.key)
+                moved = list(sw)
             out.orders.append(OrderFinding(rail, exp_order, [x.exp.key for x in ms_photo], moved, sw,
                                            (x0, y0, x1 - x0, y1 - y0), ok=not moved))
     return out
@@ -327,6 +355,112 @@ def _plausible_device(b: Box, out: "Assignment") -> bool:
     rows = {r.row for r in ref}
     mh, mw = float(np.median([r.h for r in ref])), float(np.median([r.w for r in ref]))
     return b.row in rows and 0.5 * mh <= b.h <= 1.6 * mh and 0.5 * mw <= b.w <= 1.6 * mw
+
+
+def _check_slots(perc: Perception, out: Assignment, unk_items: list[dict], unmatched: list[Match]) -> dict[str, tuple[bool, tuple]] | None:
+    """{device: (its place is bare plate, that place)} - or None when the photo does not follow the drawing closely enough to say.
+
+    "Bare" is judged against the devices that were read in this very photo, so light, blur and noise cancel out."""
+    seen = [m for m in out.matches.values() if (m.state == FOUND or (m.state == LOWCONF and m.sim >= 0.99)) and m.box is not None and m.exp.pos]
+    if len(seen) < 5 or not unmatched or any(m.exp.pos is None for m in unmatched):
+        return None
+    w, h = float(np.median([m.box.w for m in seen])), float(np.median([m.box.h for m in seen]))
+    fit = fit_layout(np.array([(m.box.cx, m.box.cy) for m in seen]), np.array([m.exp.pos[:2] for m in seen]), 0.3 * w)
+    if fit.matrix is None or fit.inliers < 4:
+        return None
+    slot_of = [fit.matrix[:, :2] @ np.array(m.exp.pos[:2]) + fit.matrix[:, 2] for m in seen]
+    # a device standing in the place of another one (swapped) still confirms where the places are
+    fits = sum(bool(ok) or any(np.hypot(m.box.cx - c[0], m.box.cy - c[1]) < 0.3 * w for c in slot_of) for m, ok in zip(seen, fit.ok))
+    if fits < 0.7 * len(seen):
+        return None
+    rails: dict[int, int] = {}
+    for m, ok in zip(seen, fit.ok):
+        rails[m.exp.rail] = rails.get(m.exp.rail, 0) + int(ok)
+    if sum(v >= 2 for v in rails.values()) < 2:                  # one straight line of devices does not pin down the rest
+        return None
+    place = {m.exp.key: fit.matrix[:, :2] @ np.array(m.exp.pos[:2]) + fit.matrix[:, 2] for m in unmatched}
+    device_like = [it["box"] for it in unk_items if 0.85 <= it["box"].w / w <= 1.15 and 0.85 <= it["box"].h / h <= 1.15]
+    near = lambda b, c: abs(b.cx - c[0]) < 0.5 * w and abs(b.cy - c[1]) < 0.6 * h  # noqa: E731
+    if any(not any(near(b, c) for c in place.values()) for b in device_like):
+        return None                                               # an unread device stands where the drawing has none: do not trust the fit
+    gray = smooth(perc.image, h)
+    known = [a for a in (activity(gray, m.box.cx, m.box.cy, w, h) for m in seen) if a is not None]
+    if len(known) < 4 or np.percentile(known, 10) < 12:
+        return None
+    limit = 0.4 * float(np.percentile(known, 10))
+    result = {}
+    for key, c in place.items():
+        a = activity(gray, c[0], c[1], w, h)
+        if a is not None:
+            result[key] = (a < limit and not any(near(b, c) for b in device_like) and _plate_coloured(gray, perc.boxes, c, w, h),
+                           (c[0] - w / 2, c[1] - h / 2, w, h))
+    return result
+
+
+def _plate_coloured(gray: np.ndarray, boxes: list[Box], c, w: float, h: float) -> bool:
+    """A plain device face without a label is as uniform as bare plate, but hardly ever has exactly the plate's brightness."""
+    x0, y0 = max(0, int(c[0] - 1.6 * w)), max(0, int(c[1] - 1.8 * h))
+    area = gray[y0:int(c[1] + 1.8 * h), x0:int(c[0] + 1.6 * w)]
+    keep = np.ones(area.shape, bool)
+    for x, y, bw, bh in [b.bbox for b in boxes] + [(c[0] - w / 2, c[1] - h / 2, w, h)]:
+        keep[max(0, int(y - y0 - 3)):max(0, int(y - y0 + bh + 3)), max(0, int(x - x0 - 3)):max(0, int(x - x0 + bw + 3))] = False
+    if keep.sum() < 0.5 * w * h:
+        return False
+    slot = gray[int(c[1] - 0.25 * h):int(c[1] + 0.25 * h), int(c[0] - 0.25 * w):int(c[0] + 0.25 * w)]
+    return abs(float(np.median(slot)) - float(np.median(area[keep]))) <= 9
+
+
+def _photo_is_clean(perc: Perception, out: Assignment) -> bool:
+    """Without a layout to rely on, absence is only claimed when device detection demonstrably works on this photo."""
+    if any(m.det is not None and m.box is None for m in out.matches.values() if m.state in (FOUND, LOWCONF)):
+        return False                                              # a device was read whose outline was not found: others may be overlooked
+    g = cv2.cvtColor(perc.image, cv2.COLOR_BGR2GRAY)
+    noise = 1.48 * float(np.median(np.abs(g.astype(np.int16) - cv2.medianBlur(g, 3).astype(np.int16))))
+    return noise < 2.0
+
+
+def _inside_frame(gray: np.ndarray) -> tuple[int, int, np.ndarray]:
+    """(x offset, y offset, picture) of the area inside the cabinet's outline; the whole picture when no outline is visible."""
+    h, w = gray.shape
+    edges = cv2.dilate(cv2.Canny(gray, 40, 120), np.ones((3, 3), np.uint8))
+    best = None
+    for c in cv2.findContours(edges, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)[0]:
+        x, y, bw, bh = cv2.boundingRect(c)
+        if 0.35 * w * h <= bw * bh <= 0.985 * w * h and cv2.contourArea(c) >= 0.85 * bw * bh and (best is None or bw * bh < best[2] * best[3]):
+            best = (x, y, bw, bh)
+    if best is None:
+        return 0, 0, gray
+    x, y, bw, bh = best
+    m = 5
+    return x + m, y + m, gray[y + m:y + bh - m, x + m:x + bw - m]
+
+
+def _unexplained_device(perc: Perception) -> bool:
+    """True if something as big as a device stands on the plate that box detection did not report. Then nothing may be counted."""
+    ref = [b for b in perc.boxes if b.text]
+    if not ref:
+        return True
+    mh, mw = float(np.median([b.h for b in ref])), float(np.median([b.w for b in ref]))
+    g = cv2.GaussianBlur(cv2.cvtColor(perc.image, cv2.COLOR_BGR2GRAY), (7, 7), 0)
+    k = min(1.0, 60.0 / max(mh, 1.0))                          # work at about 60 px per device
+    small = cv2.resize(g, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+    ox, oy, small = _inside_frame(small)
+    size = int(3.2 * max(mh, mw) * k) | 1
+    plate = cv2.medianBlur(small, min(size, 255))              # local plate brightness: follows shadows and vignetting
+    diff = np.abs(small.astype(np.int16) - plate.astype(np.int16)) > 10
+    mask = diff.astype(np.uint8)
+    pad = 0.12
+    for b in perc.boxes:
+        x0, y0 = int((b.x - pad * b.w) * k) - ox, int((b.y - pad * b.h) * k) - oy
+        x1, y1 = int((b.x + b.w * (1 + pad)) * k) - ox + 1, int((b.y + b.h * (1 + pad)) * k) - oy + 1
+        mask[max(0, y0):max(0, y1), max(0, x0):max(0, x1)] = 0
+    e = max(3, int(0.45 * min(mh, mw) * k))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((e, e), np.uint8))
+    n, _, st, _ = cv2.connectedComponentsWithStats(mask)
+    for _x, _y, bw, bh, _area in st[1:n]:
+        if bh >= 0.6 * mh * k and bw >= 0.6 * mw * k:          # wire ducts and rails are flatter than any device
+            return True
+    return False
 
 
 def _looks_empty(perc: Perception, region) -> bool:

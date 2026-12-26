@@ -17,6 +17,7 @@ from sqlalchemy.exc import TimeoutError as PoolTimeout
 from . import db, logs
 from .api.routes import router
 from .config import ALLOWED_ORIGINS, DATA_DIR, VERSION
+from .cv.ocr_engine import get_engine
 
 log = logging.getLogger("cabinetsight.http")
 
@@ -26,6 +27,8 @@ async def lifespan(app: FastAPI):
     logs.setup()
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     db.engine()
+    eng = get_engine()                             # load the OCR model before accepting requests, so "healthy" means ready
+    log.info("ready", extra={"fields": {"ocr_available": eng.available, "ocr_engine": eng.version}})
     yield
 
 

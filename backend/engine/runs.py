@@ -4,7 +4,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import shutil
 import threading
 import time
 import uuid
@@ -266,37 +265,59 @@ def recheck(parent: dict, photo: tuple[str, bytes], closeups: list[tuple[str, by
     cdir = run_dir(child["run_id"])
     new_by_key = {(r["check_id"], r["item"]): r for r in child["results"]}
     merged: list[dict] = []
+    shots: list[tuple[bytes | None, bytes | None]] = []                       # (now, before) picture of every row, whatever its number was
+
+    def shot(folder: Path, r: dict) -> bytes | None:
+        p = folder / "evidence" / f"{r['result_id']}.png"
+        return p.read_bytes() if p.is_file() else None
+
+    devices = [r for r in child["results"] if r["check_id"] == "ga_presence" and ":" not in r["item"] and r["item"] != "shortage"]
     open_n = closed_n = 0
     for pr in parent["results"]:
-        key = (pr["check_id"], pr["item"])
-        nr = new_by_key.get(key)
-        if pr["verdict"] in ("FAIL", "UNREADABLE") and nr is not None:
-            open_n += 1
-            row = dict(nr)
-            row["before_verdict"] = pr["verdict"]
-            before_src = pdir / "evidence" / f"{pr['result_id']}.png"
-            if before_src.exists():
-                shutil.copy(before_src, cdir / "evidence" / f"{pr['result_id']}_before.png")
-                row["evidence"] = {**row["evidence"], "before_snippet": f"evidence/{pr['result_id']}_before.png"}
-            if nr["verdict"] == "PASS" and pr["verdict"] == "FAIL":          # CLOSED means a real finding was fixed (FR-62)
-                row["verdict"], row["status"] = "CLOSED", "CLOSED"
-                row["detail"] = f"Closed on re-check: was {pr['verdict']} ({pr['found']}), now {nr['found']}."
-                row["suggestion"] = row["action"] = None
-                closed_n += 1
-            elif nr["verdict"] == "PASS":                                     # was only unreadable: now confirmed, nothing was wrong
-                row["detail"] = f"Confirmed on re-check (was unreadable; now {nr['found']})."
-                row["suggestion"] = row["action"] = None
-            elif nr["verdict"] == "NOT_AUTOMATED":
-                row = dict(pr)
-                row["before_verdict"] = pr["verdict"]
-            row["result_id"] = pr["result_id"]
-            merged.append(row)
+        nr = new_by_key.pop((pr["check_id"], pr["item"]), None)
+        if pr["verdict"] == "NOT_AUTOMATED" and nr is not None and nr["verdict"] != "NOT_AUTOMATED":
+            merged.append({**nr, "before_verdict": pr["verdict"]})              # e.g. the label of a device that was missing before
+            shots.append((shot(cdir, nr), None))
+            continue
+        if pr["verdict"] not in ("FAIL", "UNREADABLE"):
+            merged.append(dict(pr))
+            shots.append((shot(pdir, pr), None))
+            continue
+        open_n += 1
+        before = shot(pdir, pr)
+        if nr is None and pr["item"] == "shortage":                            # no shortage can be shown any more
+            nr = {**pr, "found": "All devices located", "verdict": "PASS"} if devices and all(d["verdict"] == "PASS" for d in devices) else {
+                **pr, "verdict": "UNREADABLE", "reason_code": "OCCLUDED", "found": "Cannot confirm",
+                "detail": "The new photo no longer proves that devices are missing, but not all of them could be located by name.",
+                "action": "Take a close-up of the devices that are still unreadable."}
+            now = before
         else:
-            row = dict(pr)
-            src = pdir / "evidence" / f"{pr['result_id']}.png"
-            if src.exists():
-                shutil.copy(src, cdir / "evidence" / f"{pr['result_id']}.png")
-            merged.append(row)
+            now = shot(cdir, nr) if nr else before
+        row = dict(nr) if nr and nr["verdict"] != "NOT_AUTOMATED" else dict(pr)
+        row["before_verdict"] = pr["verdict"]
+        if row["verdict"] == "PASS" and pr["verdict"] == "FAIL":              # CLOSED means a real finding was fixed (FR-62)
+            row["verdict"] = "CLOSED"
+            row["detail"] = f"Closed on re-check: was {pr['verdict']} ({pr['found']}), now {row['found']}."
+            row["suggestion"] = row["action"] = row["reason_code"] = None
+            closed_n += 1
+        elif row["verdict"] == "PASS":                                         # was only unreadable: now confirmed, nothing was wrong
+            row["detail"] = f"Confirmed on re-check (was unreadable; now {row['found']})."
+            row["suggestion"] = row["action"] = None
+        merged.append(row)
+        shots.append((now, before))
+    for nr in new_by_key.values():                                             # faults that only the new photo shows
+        if nr["verdict"] == "FAIL":
+            merged.append(dict(nr))
+            shots.append((shot(cdir, nr), None))
+    for f in (cdir / "evidence").glob("*.png"):
+        f.unlink()
+    for i, (r, (now, before)) in enumerate(zip(merged, shots), start=1):
+        r["result_id"] = f"r{i}"
+        r["evidence"] = {**r["evidence"], "snippet_path": None, "before_snippet": None}
+        for name, data, field in ((f"r{i}.png", now, "snippet_path"), (f"r{i}_before.png", before, "before_snippet")):
+            if data:
+                (cdir / "evidence" / name).write_bytes(data)
+                r["evidence"][field] = f"evidence/{name}"
     for i, r in enumerate(merged, start=1):
         r["row_no"] = i
         r["id"] = r["result_id"]
