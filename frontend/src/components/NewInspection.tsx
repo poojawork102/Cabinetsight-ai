@@ -47,8 +47,8 @@ function Dropzone({ slot, files, onChange }: { slot: (typeof SLOTS)[number]; fil
   );
 }
 
-export default function NewInspection({ checks, checksFailed, onRun, onError, onInfo }: {
-  checks: CheckInfo[]; checksFailed: boolean; onRun: (r: Run) => void; onError: (m: string) => void; onInfo: (m: string) => void;
+export default function NewInspection({ checks, checksFailed, onRun, onError }: {
+  checks: CheckInfo[]; checksFailed: boolean; onRun: (r: Run) => void; onError: (m: string) => void;
 }) {
   const [files, setFiles] = useState<Record<Slot, File[]>>({ photo: [], ga: [], label_list: [], wire_list: [], checklist: [], closeups: [] });
   const [project, setProject] = useState('Control cabinet QC');
@@ -103,13 +103,13 @@ export default function NewInspection({ checks, checksFailed, onRun, onError, on
     fd.set('project_name', project); fd.set('profile', profile); fd.set('checks', selected.join(','));
     start('run', () => api.createRun(fd));
   };
-  const sample = async () => {
+  const sample = () => {
     if (noChecks) { onError('Select at least one check.'); return; }
-    try {
+    start('sample', async () => {                     // busy from the first click, so a double-click cannot start two inspections
       const s = await api.samples();
-      if (!s.samples.length) { onInfo('No bundled sample cabinet found.'); return; }
-      start('sample', () => api.runSample(s.samples[0], selected.join(','), profile));
-    } catch (e) { onError((e as Error).message); }
+      if (!s.samples.length) throw new Error('No bundled sample cabinet found.');
+      return api.runSample(s.samples[0], selected.join(','), profile);
+    });
   };
 
   return (

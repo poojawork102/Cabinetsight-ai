@@ -14,6 +14,7 @@ services:
       timeout: 5s
       retries: 10
       start_period: 40s
+    stop_grace_period: 120s        # let running and waiting inspections finish and be saved (Docker's default kills after 10 s)
     restart: unless-stopped
   db:
     image: postgres:16-alpine

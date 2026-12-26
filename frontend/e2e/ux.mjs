@@ -111,6 +111,17 @@ const parts = {
       'when the queue is full the user is told, keeps their files and can retry');
     await page.close();
   },
+  async twice() {
+    for (const name of ['Try a sample cabinet', 'Run inspection']) {
+      const page = await open();
+      await page.route('**/api/samples', async (r) => { await new Promise((s) => setTimeout(s, 100)); return r.fulfill({ json: { samples: ['set1'] } }); });
+      await soon(page, '.chip'); await page.waitForTimeout(300);
+      await page.locator('.drop input[type=file]').first().setInputFiles({ name: 'p.jpg', mimeType: 'image/jpeg', buffer: photo });
+      await page.dblclick(`button:has-text("${name}")`); await page.waitForTimeout(700);
+      check(page.posts === 1, `double-clicking "${name}" starts one inspection (${page.posts})`);
+      await page.close();
+    }
+  },
   async history() {
     let page = await open();
     await page.click('nav >> text=History'); await soon(page, '.hist-row');

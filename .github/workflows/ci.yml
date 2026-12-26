@@ -138,6 +138,32 @@ jobs:
           docker run -d --name cs-offline --network cs-offline cabinetsight:ci
           for i in $(seq 1 40); do docker exec cs-offline python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health')" && break || sleep 3; done
           docker exec cs-offline python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8000/api/health').read())"
+      - name: Full Compose stack (nginx + api + Postgres), then replace the api container
+        env:
+          POSTGRES_PASSWORD: ci-only-throwaway
+        run: |
+          docker compose up -d --build --wait --wait-timeout 180
+          docker compose port nginx 80 | grep -q '^127.0.0.1:8080$'
+          curl -fsS -X POST localhost:8080/api/samples/set1/run -o run.json
+          ID=$(jq -r .run_id run.json)
+          curl -fsS localhost:8080/ | grep -q CabinetSight
+          curl -fsS -H 'Accept-Encoding: gzip' -D - -o /dev/null localhost:8080/api/runs/$ID | grep -i 'content-encoding: gzip'
+          # an inspection in progress while the container is replaced must still be saved
+          curl -s -X POST localhost:8080/api/samples/set2/run -o /dev/null & sleep 1
+          docker compose up -d --force-recreate --no-deps --wait api
+          sleep 6
+          curl -fsS localhost:8080/api/runs | jq -e '.total == 2'
+          curl -fsS localhost:8080/api/runs/$ID/report.pdf | head -c 4 | grep -q '%PDF'
+      - name: Compose logs
+        if: failure()
+        env:
+          POSTGRES_PASSWORD: ci-only-throwaway
+        run: docker compose logs --tail 80
+      - name: Stop the Compose stack
+        if: always()
+        env:
+          POSTGRES_PASSWORD: ci-only-throwaway
+        run: docker compose down -v
       - name: Browser E2E against the container
         working-directory: frontend
         run: |

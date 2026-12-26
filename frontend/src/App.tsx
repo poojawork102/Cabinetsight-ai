@@ -109,7 +109,7 @@ export default function App() {
         {ocrDown && <motion.div className="notice" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}>No OCR engine is installed, so every text check will report Unreadable (never Fail).</motion.div>}
         <AnimatePresence mode="wait">
           <Screen key={view}>
-            {view === 'new' && <NewInspection checks={checks} checksFailed={checksFailed} onRun={(r) => { show(r); toast('Inspection complete', 'ok'); }} onError={err} onInfo={(m) => toast(m)} />}
+            {view === 'new' && <NewInspection checks={checks} checksFailed={checksFailed} onRun={(r) => { show(r); toast('Inspection complete', 'ok'); }} onError={err} />}
             {view === 'result' && run && <Results run={run} onRecheck={recheck} rechecking={rechecking} onToast={(m) => toast(m)} />}
             {view === 'history' && <History onOpen={(id) => go(runHash(id))} onNew={() => go('#/new')} onError={err} />}
           </Screen>
