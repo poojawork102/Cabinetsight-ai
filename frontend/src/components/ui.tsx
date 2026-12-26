@@ -1,4 +1,4 @@
-import { AnimatePresence, animate, motion, useMotionValue, useTransform } from 'framer-motion';
+import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, useTransform } from 'framer-motion';
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ImgHTMLAttributes, type ReactNode } from 'react';
 
 /** Button with press feedback and a click ripple. */
@@ -43,10 +43,12 @@ export function Button({ variant = 'ghost', className = '', children, href, onCl
 export function CountUp({ value }: { value: number }) {
   const mv = useMotionValue(0);
   const rounded = useTransform(mv, (v) => Math.round(v).toString());
+  const still = useReducedMotion();
   useEffect(() => {
+    if (still) { mv.set(value); return; }
     const c = animate(mv, value, { duration: 0.8, ease: 'easeOut' });
     return () => c.stop();
-  }, [value, mv]);
+  }, [value, mv, still]);
   return <motion.span>{rounded}</motion.span>;
 }
 
@@ -77,6 +79,13 @@ export function Toasts({ items, dismiss }: { items: ToastMsg[]; dismiss: (id: nu
 }
 
 export function Lightbox({ src, onClose }: { src: string | null; onClose: () => void }) {
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {                                   // focus goes to the dialog, then back to the image that opened it
+    if (!src) return;
+    const from = document.activeElement as HTMLElement | null;
+    close.current?.focus();
+    return () => from?.focus();
+  }, [src]);
   useEffect(() => {
     const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', h);
@@ -85,7 +94,9 @@ export function Lightbox({ src, onClose }: { src: string | null; onClose: () => 
   return (
     <AnimatePresence>
       {src && (
-        <motion.div className="lightbox" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
+        <motion.div className="lightbox" role="dialog" aria-modal="true" aria-label="Evidence image" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}
+          onKeyDown={(e) => { if (e.key === 'Tab') e.preventDefault(); }}>
+          <button ref={close} className="lightbox-x" aria-label="Close" onClick={onClose}>×</button>
           <motion.img src={src} alt="Evidence" initial={{ scale: 0.88, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.92, opacity: 0 }} transition={{ type: 'spring', stiffness: 300, damping: 28 }} />
         </motion.div>

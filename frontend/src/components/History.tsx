@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { api, VERDICT_LABEL, VERDICT_ORDER, type RunSummary } from '../api';
 import { Button, Card } from './ui';
 
-export default function History({ onOpen, onError }: { onOpen: (id: string) => void; onError: (m: string) => void }) {
+export default function History({ onOpen, onNew, onError }: { onOpen: (id: string) => void; onNew: () => void; onError: (m: string) => void }) {
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
   const [total, setTotal] = useState(0);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -41,7 +41,7 @@ export default function History({ onOpen, onError }: { onOpen: (id: string) => v
           ))}
         </div>
       )}
-      {runs && !runs.length && <p className="muted pad">No runs yet.</p>}
+      {runs && !runs.length && <div className="empty"><b>No runs yet</b><p className="muted">Each inspection you run is saved here with its evidence and reports.</p><Button variant="primary" onClick={onNew}>Start an inspection</Button></div>}
       <div className="hist">
         {runs?.map((r, i) => (
           <motion.div key={r.run_id} className="hist-row" initial={{ opacity: 0, x: -14 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: Math.min(i % 25, 12) * 0.035 }} whileHover={{ x: 3 }}>
