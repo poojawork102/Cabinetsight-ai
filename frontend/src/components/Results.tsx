@@ -128,7 +128,7 @@ function Row({ r, i, open, onToggle, runId, onZoom }: { r: Result; i: number; op
     <motion.div layout="position" className={`row ${r.verdict} ${open ? 'open' : ''}`}
       initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.96 }}
       transition={{ delay: Math.min(i, 12) * 0.03, duration: 0.28 }}>
-      <button className="row-main" onClick={onToggle}>
+      <button className="row-main" aria-expanded={open} onClick={onToggle}>
         <span className="row-name">{r.row_no}. {r.name}</span>
         <span className={`badge ${r.verdict}`}>{VERDICT_LABEL[r.verdict]}</span>
       </button>
@@ -142,8 +142,8 @@ function Row({ r, i, open, onToggle, runId, onZoom }: { r: Result; i: number; op
               {r.action && r.verdict !== 'PASS' && <p className="action">→ {r.action}</p>}
               {r.evidence?.snippet_path && (
                 <div className="evidence">
-                  {r.evidence?.before_snippet && <figure><Img src={api.url.evidence(runId, `${r.result_id}_before`)} alt={`${r.name} before the re-check`} failText="Image unavailable" onClick={() => onZoom(api.url.evidence(runId, `${r.result_id}_before`))} /><figcaption>Before</figcaption></figure>}
-                  <figure><Img src={api.url.evidence(runId, r.result_id)} alt={`Photo evidence for ${r.name}`} failText="Image unavailable" onClick={() => onZoom(api.url.evidence(runId, r.result_id))} /><figcaption>{r.evidence?.before_snippet ? 'After' : 'Evidence'}</figcaption></figure>
+                  {r.evidence?.before_snippet && <figure><button className="zoom" aria-label={`Enlarge: ${r.name} before the re-check`} onClick={() => onZoom(api.url.evidence(runId, `${r.result_id}_before`))}><Img src={api.url.evidence(runId, `${r.result_id}_before`)} alt={`${r.name} before the re-check`} failText="Image unavailable" /></button><figcaption>Before</figcaption></figure>}
+                  <figure><button className="zoom" aria-label={`Enlarge the evidence for ${r.name}`} onClick={() => onZoom(api.url.evidence(runId, r.result_id))}><Img src={api.url.evidence(runId, r.result_id)} alt={`Photo evidence for ${r.name}`} failText="Image unavailable" /></button><figcaption>{r.evidence?.before_snippet ? 'After' : 'Evidence'}</figcaption></figure>
                 </div>
               )}
             </div>

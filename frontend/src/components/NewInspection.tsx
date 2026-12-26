@@ -21,7 +21,7 @@ function Dropzone({ slot, files, onChange }: { slot: (typeof SLOTS)[number]; fil
     onChange(slot.multiple ? [...files, ...Array.from(list)] : [list[0]]);
   };
   return (
-    <motion.div className={`drop ${over ? 'over' : ''} ${files.length ? 'filled' : ''}`} whileHover={{ y: -2 }} whileTap={{ scale: 0.98 }}
+    <motion.div className={`drop ${over ? 'over' : ''} ${files.length ? 'filled' : ''}`} tabIndex={-1} whileHover={{ y: -2 }} whileTap={{ scale: 0.98 }}
       onClick={() => input.current?.click()}
       onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
       onDrop={(e) => { e.preventDefault(); setOver(false); take(e.dataTransfer.files); }}
@@ -39,15 +39,16 @@ function Dropzone({ slot, files, onChange }: { slot: (typeof SLOTS)[number]; fil
           ))}
         </AnimatePresence>
       </div>
-      {!files.length && <div className="drop-cta">Click or drop a file</div>}
+      <button type="button" className="drop-cta" aria-label={`${slot.title}: choose ${slot.multiple ? 'files' : 'a file'}`}>
+        {!files.length ? 'Click or drop a file' : slot.multiple ? 'Add another' : 'Replace'}</button>
       <input ref={input} type="file" hidden accept={slot.accept} multiple={slot.multiple}
         onChange={(e) => { take(e.target.files); e.target.value = ''; }} />
     </motion.div>
   );
 }
 
-export default function NewInspection({ checks, onRun, onError, onInfo }: {
-  checks: CheckInfo[]; onRun: (r: Run) => void; onError: (m: string) => void; onInfo: (m: string) => void;
+export default function NewInspection({ checks, checksFailed, onRun, onError, onInfo }: {
+  checks: CheckInfo[]; checksFailed: boolean; onRun: (r: Run) => void; onError: (m: string) => void; onInfo: (m: string) => void;
 }) {
   const [files, setFiles] = useState<Record<Slot, File[]>>({ photo: [], ga: [], label_list: [], wire_list: [], checklist: [], closeups: [] });
   const [project, setProject] = useState('Control cabinet QC');
@@ -80,6 +81,7 @@ export default function NewInspection({ checks, onRun, onError, onInfo }: {
   const selected = checks.filter((c) => active.has(c.id)).map((c) => c.id);
   const toggle = (c: CheckInfo) => { const n = new Set(active); if (n.has(c.id)) n.delete(c.id); else n.add(c.id); setPicked(n); };
   const isOn = (c: CheckInfo) => active.has(c.id);
+  const noChecks = checks.length > 0 && !selected.length;      // an empty selection would otherwise mean "all defaults" to the API
 
   const start = async (kind: 'run' | 'sample', fn: () => Promise<Run>) => {
     setBusy(kind); setElapsed(0);
@@ -93,6 +95,7 @@ export default function NewInspection({ checks, onRun, onError, onInfo }: {
     e.preventDefault();
     if (!files.photo.length) { onError('Add a cabinet photo first.'); return; }
     if (pending.length) { onError('Please confirm the column mapping first.'); return; }
+    if (noChecks) { onError('Select at least one check.'); return; }
     const fd = new FormData();
     (['photo', 'ga', 'label_list', 'wire_list', 'checklist'] as Slot[]).forEach((k) => files[k][0] && fd.append(k, files[k][0]));
     files.closeups.forEach((f) => fd.append('closeups', f));
@@ -101,6 +104,7 @@ export default function NewInspection({ checks, onRun, onError, onInfo }: {
     start('run', () => api.createRun(fd));
   };
   const sample = async () => {
+    if (noChecks) { onError('Select at least one check.'); return; }
     try {
       const s = await api.samples();
       if (!s.samples.length) { onInfo('No bundled sample cabinet found.'); return; }
@@ -135,9 +139,10 @@ export default function NewInspection({ checks, onRun, onError, onInfo }: {
           </div>
           <div className="field"><span>Checks</span>
             <div className="chips">
+              {checksFailed && <span className="muted small">The list of checks could not be loaded. The default checks will run.</span>}
               {checks.map((c) => (
                 <motion.button type="button" key={c.id} className={`chip ${isOn(c) ? 'on' : ''}`} whileTap={{ scale: 0.92 }}
-                  onClick={() => toggle(c)} title={`${c.id} v${c.version}${c.enabled ? '' : ' (experimental)'}`}>
+                  aria-pressed={isOn(c)} onClick={() => toggle(c)} title={`${c.id} v${c.version}${c.enabled ? '' : ' (experimental)'}`}>
                   <motion.span className="tick" animate={{ scale: isOn(c) ? 1 : 0, width: isOn(c) ? 14 : 0 }}>✓</motion.span>
                   {c.name}{!c.enabled && <em> · experimental</em>}
                 </motion.button>
