@@ -4,6 +4,7 @@ from __future__ import annotations
 from ..engine import assign as A
 from ..models.schemas import Reason, Verdict
 
+SHORTAGE = "shortage"            # item key of the row that says "at least N of these are missing"
 ACTION_CLOSEUP = "Take a close-up of {where}, filling at least 70% of the frame, with no glare on the label."
 
 
@@ -28,7 +29,7 @@ class GACheck:
         for d in ga.devices:
             m = asg.matches[d.key]
             nm = f"{d.tag} ({d.kind})" if d.kind != "device" else d.tag
-            box = (m.box.bbox if m.box else (m.det.bbox if m.det else m.region))
+            box = m.region if m.state == A.MISSING and m.region else (m.box.bbox if m.box else (m.det.bbox if m.det else m.region))
             where = f"the {d.kind} {d.tag}" if d.kind != "device" else f"device {d.tag}"
             exp = "Installed"
             if m.state == A.FOUND:
@@ -59,11 +60,28 @@ class GACheck:
                                  "OUT_OF_FRAME": f"Only {asg.coverage:.0%} of the drawing's devices could be read - not enough to prove this one is absent.",
                                  "OCR_UNAVAILABLE": "No OCR engine is available."}.get(m.why, f"Evidence for {d.tag} is not strong enough to call it.")
                 out.append(ctx.result(self.id, cn, d.key, nm, exp, "Cannot confirm", Verdict.UNREADABLE, reason, 0.3, det, act, box))
+        if asg.shortage:
+            names, n = [m.exp.tag for m in asg.shortage_among], asg.shortage
+            rs = [m.region for m in asg.shortage_among if m.region is not None]
+            box = (min(r[0] for r in rs), min(r[1] for r in rs), max(r[0] + r[2] for r in rs) - min(r[0] for r in rs),
+                   max(r[1] + r[3] for r in rs) - min(r[1] for r in rs)) if rs else None
+            total, unread = len(ga.devices), len(names) - n
+            what = f"{names[0]} is missing" if len(names) == n == 1 else (f"{', '.join(names)} are missing" if len(names) == n else f"At least {n} missing")
+            out.append(ctx.result(self.id, cn, SHORTAGE, "Missing devices", f"{total} devices", what, Verdict.FAIL, Reason.MISSING, 0.9,
+                                  f"{', '.join(names)} are not accounted for, and the photo shows only {unread} device{'' if unread == 1 else 's'} whose label cannot be read. "
+                                  f"So at least {n} of these {len(names)} {'is' if n == 1 else 'are'} not installed." if unread else
+                                  f"{', '.join(names)}: on the drawing, but no device in the photo is left that could be {'it' if n == 1 else 'them'}.",
+                                  "Compare the cabinet with the drawing and install what is missing, or take a close-up of the unread device so it can be named.", box))
         for o in asg.orders:
             item = f"order:rail-{o.rail + 1}"
             nm = f"Device order on rail {o.rail + 1}"
             ex = " → ".join(o.expected)
-            if o.ok:
+            unread = [k for k in o.expected if k not in o.found and asg.matches[k].state not in (A.MISSING, A.SLOT_WRONG, A.SLOT_FLAT)]
+            if o.ok and unread:                              # PASS needs positive evidence for the whole rail
+                out.append(ctx.result(self.id, cn, item, nm, ex, " → ".join(o.found), Verdict.UNREADABLE, Reason.LOW_OCR, 0.5,
+                                      f"The devices that could be read are in the drawn order, but {', '.join(unread)} could not be placed.",
+                                      f"Take a close-up of rail {o.rail + 1} with every label readable.", o.bbox))
+            elif o.ok:
                 out.append(ctx.result(self.id, cn, item, nm, ex, " → ".join(o.found), Verdict.PASS, None, 0.9,
                                       "All devices read on this rail are in the drawn order.", None, o.bbox))
             else:

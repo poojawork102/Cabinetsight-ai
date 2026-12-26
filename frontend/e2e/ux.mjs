@@ -81,7 +81,7 @@ const parts = {
     if (await zoom.count()) { await zoom.focus(); await page.keyboard.press('Enter'); }
     const dialog = await soon(page, '[role=dialog]');
     check(dialog && await page.evaluate(() => !!document.activeElement.closest('[role=dialog]')), 'evidence opens in a dialog that takes focus');
-    await page.keyboard.press('Escape'); await page.waitForTimeout(500);
+    await page.keyboard.press('Escape'); await page.waitForSelector('[role=dialog]', { state: 'detached', timeout: 4000 }).catch(() => {});   // the closing animation takes as long as it takes
     check(await page.locator('[role=dialog]').count() === 0 && await page.evaluate(() => !!document.activeElement.closest('.evidence')), 'Escape closes it and returns focus');
     await page.close();
   },
@@ -100,6 +100,32 @@ const parts = {
     await page.locator('.drop input[type=file]').first().setInputFiles({ name: 'p.jpg', mimeType: 'image/jpeg', buffer: photo });
     await page.click('button:has-text("Run inspection")'); await page.waitForTimeout(500);
     check(page.posts === 0, 'with every check unticked, nothing runs');
+    await page.close();
+  },
+  async startup() {
+    const page = await open();
+    let asked = 0;
+    await page.route('**/api/health', (r) => r.fulfill({ json: { status: 'ok', version: 't', ocr_engine: ++asked > 1 ? 'easyocr 1.7.2' : null, model_hash: '' } }));
+    await page.reload();
+    const warned = await soon(page, '.health.warn');
+    const recovered = await page.waitForSelector('.health.ok', { timeout: 9000 }).then(() => true, () => false);
+    check(warned && recovered && await page.locator('.notice').count() === 0, 'a page opened before the text reader was ready corrects itself');
+    await page.setViewportSize({ width: 1520, height: 786 });       // a 1080p laptop at 125 %
+    const b = await page.locator('button:has-text("Run inspection")').boundingBox();
+    check(b.y + b.height <= 786, 'Run inspection is on screen without scrolling');
+    await page.close();
+  },
+  async honest() {
+    const page = await open();
+    const show = async (results) => {
+      await page.route('**/api/runs/' + ID[0], (r) => r.fulfill({ json: { ...full(0), results } }));
+      await page.goto('about:blank'); await page.goto(`${BASE}/#/runs/${ID[0]}`); await soon(page, '.verdict-line');
+      return page.locator('.verdict-line').textContent();
+    };
+    const as = (...v) => run.results.slice(0, v.length).map((r, i) => ({ ...r, verdict: v[i] }));
+    check(/^Nothing was checked/.test(await show(as('NOT_AUTOMATED', 'NOT_AUTOMATED'))), 'a run that checked nothing never says "no faults"');
+    check(/^2 of 3 items could not be read/.test(await show(as('UNREADABLE', 'UNREADABLE', 'PASS'))), 'unread items lead the headline');
+    check(/^1 fault found/.test(await show(as('FAIL', 'PASS', 'UNREADABLE'))) && /^All 2 items/.test(await show(as('PASS', 'PASS', 'NOT_AUTOMATED'))), 'faults and clean results are named as such');
     await page.close();
   },
   async busy() {

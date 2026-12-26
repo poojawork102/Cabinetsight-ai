@@ -52,10 +52,6 @@ export function CountUp({ value }: { value: number }) {
   return <motion.span>{rounded}</motion.span>;
 }
 
-export function Spinner() {
-  return <motion.span className="spinner" animate={{ rotate: 360 }} transition={{ repeat: Infinity, ease: 'linear', duration: 0.9 }} />;
-}
-
 export interface ToastMsg { id: number; text: string; kind: 'ok' | 'err' | 'info' }
 export function Toasts({ items, dismiss }: { items: ToastMsg[]; dismiss: (id: number) => void }) {
   useEffect(() => {
@@ -67,8 +63,8 @@ export function Toasts({ items, dismiss }: { items: ToastMsg[]; dismiss: (id: nu
       <AnimatePresence>
         {items.map((t) => (
           <motion.div key={t.id} className={`toast ${t.kind}`} layout
-            initial={{ opacity: 0, x: 40, scale: 0.95 }} animate={{ opacity: 1, x: 0, scale: 1 }}
-            exit={{ opacity: 0, x: 40, scale: 0.95 }} transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+            initial={{ opacity: 0, y: 24, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 24, scale: 0.95 }} transition={{ type: 'spring', stiffness: 420, damping: 32 }}
             onClick={() => dismiss(t.id)}>
             {t.text}
           </motion.div>
@@ -119,4 +115,23 @@ export function Card({ children, className = '', delay = 0 }: { children: ReactN
       {children}
     </motion.section>
   );
+}
+
+const PATHS: Record<string, ReactNode> = {
+  photo: <><rect x="3" y="5" width="18" height="14" rx="1.5" /><path d="M3 9.5h18M7 13h3v3H7zM13 13h4M13 16h4" /></>,
+  ga: <><path d="M14 3H6v18h12V7z" /><path d="M14 3v4h4M9 12h6M9 12v5h6v-5" /></>,
+  label_list: <><path d="M3 7.5h12l6 4.5-6 4.5H3z" /><path d="M7 12h5" /></>,
+  wire_list: <><path d="M4 6h5c4 0 2 12 7 12h4" /><circle cx="4" cy="6" r="1.4" /><circle cx="20" cy="18" r="1.4" /></>,
+  closeups: <><circle cx="11" cy="11" r="6.5" /><path d="M16 16l5 5M11 8.5v5M8.5 11h5" /></>,
+  checklist: <><rect x="5" y="4" width="14" height="17" rx="1.5" /><path d="M9 4V2.8h6V4M8.5 11l1.5 1.5 2.5-3M8.5 16.5h7" /></>,
+  check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  FAIL: <path d="M7 7l10 10M17 7L7 17" />,
+  UNREADABLE: <><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z" /><path d="M4 20L20 4" /></>,
+  PASS: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  CLOSED: <><path d="M20 12a8 8 0 1 1-3-6.2" /><path d="M8.5 11.5l3 3L20 6" /></>,
+  NOT_AUTOMATED: <path d="M6 12h12" />,
+};
+/** Line icons on one 24 px grid. Decorative: the text next to them carries the meaning. */
+export function Icon({ name, size = 20 }: { name: string; size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={size < 16 ? 3 : 1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden>{PATHS[name]}</svg>;
 }

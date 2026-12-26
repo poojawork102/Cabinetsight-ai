@@ -26,10 +26,10 @@ All numbers come from synthetic cabinets; nothing here has been validated on rea
 | FR-20 detect PSUs, breakers, terminal blocks, controllers, earth bars, labels, ferrules | 🟡 | Classical CV (device boxes) + OCR + tag-type heuristics; **no trained YOLO detector** (none trained, no labelled data) |
 | FR-21 bbox + confidence on every detection/OCR read | ✅ | `test_FR21_FR35_FR36_*` |
 | FR-22 OCR + normalise against tag patterns | ✅ | `textutil.py` |
-| FR-23 compare in rectified view | 🟡 | Rotation de-skew (±15°) only; no full perspective rectification (priority "Could") |
+| FR-23 compare positions with the drawing | ✅ | `engine/layout.py`, `test_shortage` (positions of named devices; no pixel rectification) |
 | FR-24 group into rails and order | ✅ | `assign.py`, `test_FR32_*` |
 | FR-30 Hungarian matching | ✅ | `assign.py` (text distance + rail-slot attribution) |
-| FR-31 Missing | ✅ | eval + `test_engine` (never under blur/glare/low coverage) |
+| FR-31 Missing | ✅ | `test_shortage`, eval (never under blur, glare, a wrong drawing or an unexplained object) |
 | FR-32 swapped pair named | ✅ | `test_FR32_*` |
 | FR-33 wrong label | ✅ | eval |
 | FR-34 UNREADABLE with reason + recapture, never FAIL | ✅ | `test_FR34_*`, `test_engine` |

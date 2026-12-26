@@ -991,7 +991,7 @@
   "info": {
     "description": "Control-cabinet QC: photo + GA drawing + wire/label lists in, proof-carrying checklist out. Precision-first verdicts.",
     "title": "CabinetSight API",
-    "version": "1.0.0"
+    "version": "1.0.1"
   },
   "openapi": "3.1.0",
   "paths": {
