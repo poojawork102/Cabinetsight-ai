@@ -8,12 +8,18 @@ export default function History({ onOpen, onError }: { onOpen: (id: string) => v
   const [total, setTotal] = useState(0);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [slow, setSlow] = useState(false);          // skeleton only after a short wait, so fast loads do not flash it
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
+    setFailed(null); setSlow(false);
+    const t = window.setTimeout(() => setSlow(true), 200);
     api.listRuns().then((p) => { if (live) { setRuns(p.runs); setTotal(p.total); setCursor(p.next_cursor ?? null); } })
-      .catch((e) => { if (live) onError((e as Error).message); });
-    return () => { live = false; };
-  }, [onError]);
+      .catch((e) => { if (live) setFailed((e as Error).message); })
+      .finally(() => window.clearTimeout(t));
+    return () => { live = false; window.clearTimeout(t); };
+  }, [attempt]);
   const more = async () => {
     if (!cursor || loading) return;
     setLoading(true);
@@ -25,6 +31,16 @@ export default function History({ onOpen, onError }: { onOpen: (id: string) => v
   return (
     <Card>
       <div className="card-head"><div><h2>Run history</h2><p className="muted">Runs are immutable. A re-check creates a new child run.</p></div></div>
+      {failed && (
+        <div className="hist-error" role="alert"><span>Run history could not be loaded: {failed}</span><Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button></div>
+      )}
+      {!runs && !failed && slow && (
+        <div className="hist" aria-busy="true" aria-label="Loading run history">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="hist-row skel" aria-hidden><div><span className="skel-bar" style={{ width: '32%' }} /><span className="skel-bar thin" style={{ width: '46%' }} /></div><span className="skel-bar btn-size" /></div>
+          ))}
+        </div>
+      )}
       {runs && !runs.length && <p className="muted pad">No runs yet.</p>}
       <div className="hist">
         {runs?.map((r, i) => (
