@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import hashlib
 import io
+import warnings
 import zipfile
 
-from ..config import MAX_UPLOAD_MB
+from ..config import MAX_MEGAPIXELS, MAX_UPLOAD_MB
 
 
 class UploadError(ValueError):
@@ -63,3 +64,18 @@ def validate(role: str, filename: str, data: bytes) -> str:
     if kind == "text" and role in ("wire_list", "label_list", "checklist") and not filename.lower().endswith((".csv", ".txt")):
         raise UploadError(f"{filename}: text content must be a .csv file")
     return kind
+
+
+def check_pixels(data: bytes, name: str) -> None:
+    """Reads only the header: a few hundred KB can otherwise unpack into gigabytes."""
+    from PIL import Image
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", Image.DecompressionBombWarning)
+            w, h = Image.open(io.BytesIO(data)).size
+    except Image.DecompressionBombError:
+        w = h = 10 ** 6
+    except Exception:  # noqa: BLE001 - not readable here: the real decoder reports it
+        return
+    if w * h > MAX_MEGAPIXELS * 1_000_000:
+        raise UploadError(f"{name}: the image is larger than {MAX_MEGAPIXELS} megapixels - please send a smaller copy")

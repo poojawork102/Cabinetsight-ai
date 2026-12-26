@@ -6,7 +6,7 @@ import threading
 
 from sqlalchemy import Column, MetaData, String, Table, Text, and_, create_engine, func, or_, select
 
-from .config import DATA_DIR, DATABASE_URL
+from .config import DATA_DIR, DATABASE_URL, DB_TIMEOUT_S
 
 _meta = MetaData()
 runs = Table("runs", _meta,
@@ -25,8 +25,10 @@ def engine():
     with _lock:
         if _engine is None:
             DATA_DIR.mkdir(parents=True, exist_ok=True)
-            kw = {"connect_args": {"check_same_thread": False}} if DATABASE_URL.startswith("sqlite") else {"pool_pre_ping": True}
-            _engine = create_engine(DATABASE_URL, **kw)
+            kw = {"connect_args": {"check_same_thread": False}} if DATABASE_URL.startswith("sqlite") else {
+                "pool_pre_ping": True, "pool_timeout": 10,
+                "connect_args": {"connect_timeout": 5, "options": f"-c statement_timeout={DB_TIMEOUT_S * 1000}"}}
+            _engine = create_engine(DATABASE_URL, hide_parameters=True, **kw)      # run contents never end up in error logs
             _meta.create_all(_engine)
         return _engine
 

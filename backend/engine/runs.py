@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import shutil
 import threading
 import time
@@ -24,8 +25,9 @@ from ..report import evidence as ev
 from . import energy
 from .context import InspectionContext
 from .register import register
-from .uploads import UploadError, sha256, validate
+from .uploads import UploadError, check_pixels, sha256, validate
 
+log = logging.getLogger("cabinetsight.runs")
 _registry: Registry | None = None
 _run_lock = threading.Lock()
 
@@ -41,6 +43,20 @@ def run_dir(run_id: str) -> Path:
     return DATA_DIR / "runs" / run_id
 
 
+def _new_run_dir() -> tuple[str, Path]:
+    """IDs have 65,536 values per day: claim the folder exclusively so a repeat can never overwrite a stored run (FR-63)."""
+    day = datetime.now(UTC).strftime("%y%m%d")
+    for _ in range(1000):
+        run_id = f"CS-{day}-{uuid.uuid4().hex[:4].upper()}"
+        try:
+            (run_dir(run_id) / "inputs").mkdir(parents=True, exist_ok=False)
+        except FileExistsError:
+            continue
+        if db.get_run(run_id) is None:
+            return run_id, run_dir(run_id)
+    raise RuntimeError("no free run ID left for today")
+
+
 def model_hash(profile_name: str) -> str:
     eng = get_engine()
     eng.available  # noqa: B018 - triggers lazy init
@@ -50,6 +66,7 @@ def model_hash(profile_name: str) -> str:
 
 
 def _decode(data: bytes, name: str) -> np.ndarray:
+    check_pixels(data, name)
     img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
     if img is None:
         raise UploadError(f"{name}: image could not be decoded")
@@ -98,9 +115,7 @@ def _create_run(files, closeups, project, checks, profile, t_ocr, parent, mode, 
         raise UploadError("A cabinet photo is required")
     prof = get_profile(profile, t_ocr)
     reg = registry()
-    run_id = f"CS-{datetime.now(UTC).strftime('%y%m%d')}-{uuid.uuid4().hex[:4].upper()}"
-    rdir = run_dir(run_id)
-    (rdir / "inputs").mkdir(parents=True, exist_ok=True)
+    run_id, rdir = _new_run_dir()
     inputs = []
     for role, (fn, data) in list(files.items()) + [("closeup", c) for c in closeups]:
         safe = f"{role}_{Path(fn or role).name}"
@@ -200,8 +215,8 @@ def _create_run(files, closeups, project, checks, profile, t_ocr, parent, mode, 
         wire_list=files.get("wire_list", ("", b""))[0] or None, label_list=files.get("label_list", ("", b""))[0] or None,
         confidence_threshold=prof.t_ocr, parent_run=parent["run_id"] if parent else None,
         photo_url=f"/api/runs/{run_id}/photo")
-    timings["total"] = round(time.perf_counter() - t_total, 2)
     payload = json.loads(run.model_dump_json())
+    payload["timings"]["total"] = round(time.perf_counter() - t_total, 2)      # on the payload: the model above holds a copy
     payload["energy"] = en_tracker.stop()
     if persist:
         persist_run(payload)
@@ -218,6 +233,12 @@ def persist_run(payload: dict) -> None:
         build_reports(payload, rdir)
     except Exception as exc:  # noqa: BLE001 - never lose a finished run because a report failed
         (rdir / "report_error.txt").write_text(repr(exc), encoding="utf-8")
+        log.error("report failed", exc_info=exc, extra={"fields": {"run_id": payload["run_id"]}})
+    counts: dict[str, int] = {}
+    for r in payload["results"]:
+        counts[r["verdict"]] = counts.get(r["verdict"], 0) + 1
+    log.info("inspection saved", extra={"fields": {"run_id": payload["run_id"], "parent_run_id": payload.get("parent_run_id"),
+                                                   "seconds": payload["timings"].get("total"), "verdicts": counts}})
 
 
 # --------------------------------------------------------------------------- re-check

@@ -8,6 +8,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get("CABINETSIGHT_DATA", ROOT / "data"))
 DATABASE_URL = os.environ.get("DATABASE_URL", f"sqlite:///{(DATA_DIR / 'cabinetsight.db').as_posix()}")
+DB_TIMEOUT_S = max(1, int(os.environ.get("CABINETSIGHT_DB_TIMEOUT", "15")))        # longest a single PostgreSQL statement may run
+MAX_MEGAPIXELS = 120                                                              # larger than a 108 MP phone photo; bounds decoding memory
 CHECKS_YAML = Path(os.environ.get("CABINETSIGHT_CHECKS", Path(__file__).parent / "checks.yaml"))
 MAX_UPLOAD_MB = int(os.environ.get("CABINETSIGHT_MAX_UPLOAD_MB", "25"))
 # Inspections run one at a time; this many may be running + waiting before new ones get 429. Four 12 MP photos (~23 s each)

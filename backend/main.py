@@ -1,6 +1,8 @@
 """CabinetSight FastAPI app: inspection API + static front end. Runs fully offline."""
 from __future__ import annotations
 
+import logging
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -9,14 +11,19 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 
-from . import db
+from . import db, logs
 from .api.routes import router
 from .config import ALLOWED_ORIGINS, DATA_DIR, VERSION
+
+log = logging.getLogger("cabinetsight.http")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    logs.setup()
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     db.engine()
     yield
@@ -40,9 +47,42 @@ def _cross_site(request: Request) -> JSONResponse | None:
     return JSONResponse({"detail": "Cross-site request blocked"}, status_code=403)
 
 
+def _route(request: Request) -> str:
+    """Route template (never the raw URL), so log fields stay few and hold no IDs."""
+    path = getattr(request.scope.get("route"), "path", None)
+    if not request.url.path.startswith("/api/"):
+        return path or "ui"
+    if not path:
+        return "unmatched"
+    return path if path.startswith("/api/") else "/api" + path       # newer FastAPI versions report it without the router prefix
+
+
+def _failure(exc: Exception, rid: str) -> JSONResponse:
+    if isinstance(exc, (OperationalError, PoolTimeout)):
+        log.error("database unavailable", extra={"fields": {"error": type(exc).__name__}})
+        return JSONResponse({"detail": "The database is not answering. Please try again in a moment."}, status_code=503, headers={"Retry-After": "10"})
+    log.error("unhandled error", exc_info=exc)
+    return JSONResponse({"detail": f"Something went wrong on the server (reference {rid})."}, status_code=500)
+
+
 @app.middleware("http")
-async def security_headers(request: Request, call_next):
-    resp = _cross_site(request) or await call_next(request)
+async def request_context(request: Request, call_next):
+    rid = logs.new_request_id(request.headers.get("x-request-id"))
+    token = logs.request_id.set(rid)
+    t0 = time.perf_counter()
+    try:
+        try:
+            resp = _cross_site(request) or await call_next(request)
+        except Exception as exc:  # noqa: BLE001 - every failure becomes a logged, readable answer
+            resp = _failure(exc, rid)
+        sec, route = time.perf_counter() - t0, _route(request)
+        health = route == "/api/health"                                # polled every 15 s; the first one also loads the OCR model
+        slow = not health and sec > logs.BUDGETS.get(f"{request.method} {route}", logs.DEFAULT_BUDGET)
+        log.log(logging.WARNING if slow or resp.status_code >= 500 else logging.DEBUG if health else logging.INFO, "request",
+                extra={"fields": {"method": request.method, "route": route, "status": resp.status_code, "ms": round(sec * 1000, 1), "slow": slow}})
+    finally:
+        logs.request_id.reset(token)
+    resp.headers["X-Request-ID"] = rid
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("X-Frame-Options", "DENY")
     resp.headers.setdefault("Referrer-Policy", "no-referrer")

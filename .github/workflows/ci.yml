@@ -138,6 +138,55 @@ jobs:
           docker run -d --name cs-offline --network cs-offline cabinetsight:ci
           for i in $(seq 1 40); do docker exec cs-offline python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health')" && break || sleep 3; done
           docker exec cs-offline python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8000/api/health').read())"
+      - name: Full Compose stack (nginx + api + Postgres), then replace the api container
+        env: &compose
+          POSTGRES_PASSWORD: ci-only-throwaway
+          CABINETSIGHT_TAG: ci
+        run: |
+          docker compose up -d --no-build --wait --wait-timeout 180
+          docker compose port nginx 80 | grep -q '^127.0.0.1:8080$'
+          curl -fsS -X POST localhost:8080/api/samples/set1/run -o run.json
+          ID=$(jq -r .run_id run.json)
+          curl -fsS localhost:8080/ | grep -q CabinetSight
+          curl -fsS -H 'Accept-Encoding: gzip' -D - -o /dev/null localhost:8080/api/runs/$ID | grep -i 'content-encoding: gzip'
+          # an inspection in progress while the container is replaced must still be saved
+          curl -s -X POST localhost:8080/api/samples/set2/run -o /dev/null & sleep 1
+          docker compose up -d --no-build --force-recreate --no-deps --wait api
+          sleep 6
+          curl -fsS localhost:8080/api/runs | jq -e '.total == 2'
+          curl -fsS localhost:8080/api/runs/$ID/report.pdf | head -c 4 | grep -q '%PDF'
+      - name: Response times and database timeout in the running stack
+        env: *compose
+        run: |
+          docker compose logs --no-log-prefix api | docker compose exec -T api python -m backend.latency | tee latency.txt
+          grep -q 'GET /api/runs ' latency.txt
+          docker compose exec -T api python -c "from sqlalchemy import text; from backend import db; print(db.engine().connect().execute(text('show statement_timeout')).scalar())" | grep '^15s$'
+      - name: Backup, lose everything, restore
+        env: *compose
+        run: |
+          docker compose run --rm backup
+          FILE=$(sudo ls backups | grep '^cabinetsight-' | tail -1)
+          docker compose down -v
+          docker compose up -d --no-build --wait --wait-timeout 180
+          curl -fsS localhost:8080/api/runs | jq -e '.total == 0'
+          time docker compose run --rm backup restore "$FILE"
+          curl -fsS localhost:8080/api/runs | jq -e '.total == 2'
+          curl -fsS localhost:8080/api/runs/$(jq -r .run_id run.json)/report.pdf | head -c 4 | grep -q '%PDF'
+      - name: A bad version is detected, and going back to the old tag restores service
+        env: *compose
+        run: |
+          printf 'FROM cabinetsight:ci\nCMD ["false"]\n' | docker build -q -t cabinetsight:broken -
+          if CABINETSIGHT_TAG=broken docker compose up -d --no-build --wait --wait-timeout 60 api; then echo "broken version was not detected"; exit 1; fi
+          docker compose up -d --no-build --wait --wait-timeout 180
+          curl -fsS localhost:8080/api/runs | jq -e '.total == 2'
+      - name: Compose logs
+        if: failure()
+        env: *compose
+        run: docker compose logs --tail 80
+      - name: Stop the Compose stack
+        if: always()
+        env: *compose
+        run: docker compose down -v
       - name: Browser E2E against the container
         working-directory: frontend
         run: |

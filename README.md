@@ -25,6 +25,19 @@ docker compose up --build                 # http://localhost:8080  (nginx → ap
 There is no login, so the port is bound to this computer. To let others on a trusted network connect, set `CABINETSIGHT_BIND=0.0.0.0` in `.env`.
 The image builds the UI in a Node stage, is CPU-only, runs as a non-root user and has the OCR weights baked in, so the running container needs no internet.
 
+### Running it day to day
+| Task | Command |
+|---|---|
+| Use a published image instead of building | set `CABINETSIGHT_IMAGE=pooja102/cabinetsight` and `CABINETSIGHT_TAG=1.0.0` in `.env`, then `docker compose pull api` and `docker compose up -d --no-build` |
+| Go back to an earlier version | set the older `CABINETSIGHT_TAG`, then `docker compose up -d --no-build --wait`. Runs are kept: the database layout has not changed between versions |
+| Back up (photos, reports, history) | `docker compose run --rm backup` writes `backups/cabinetsight-<time>.tar.gz` and keeps the newest 7 |
+| Restore | `docker compose run --rm backup restore <file name>`. The current state is saved first as `before-restore-…` |
+| Response times (p50/p95/p99) | `docker compose logs --no-log-prefix api \| docker compose exec -T api python -m backend.latency`. `OVER` marks endpoints above the PRD budget |
+| Read the logs | `docker compose logs api`: one JSON object per line; `request_id` matches the reference shown in an error message |
+
+To back up automatically, run the backup command daily from Windows Task Scheduler or cron, in the project folder. You can lose at most the runs since the last backup.
+Backups are **not encrypted** and hold cabinet photos: copy them to another drive you trust.
+
 ## What is implemented
 
 | PRD area | Status |

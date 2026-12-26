@@ -111,6 +111,37 @@ const parts = {
       'when the queue is full the user is told, keeps their files and can retry');
     await page.close();
   },
+  async twice() {
+    for (const name of ['Try a sample cabinet', 'Run inspection']) {
+      const page = await open();
+      await page.route('**/api/samples', async (r) => { await new Promise((s) => setTimeout(s, 100)); return r.fulfill({ json: { samples: ['set1'] } }); });
+      await soon(page, '.chip'); await page.waitForTimeout(300);
+      await page.locator('.drop input[type=file]').first().setInputFiles({ name: 'p.jpg', mimeType: 'image/jpeg', buffer: photo });
+      await page.dblclick(`button:has-text("${name}")`); await page.waitForTimeout(700);
+      check(page.posts === 1, `double-clicking "${name}" starts one inspection (${page.posts})`);
+      await page.close();
+    }
+  },
+  async mapping() {
+    const page = await open();
+    const field = (n) => page.locator('.drop', { hasText: n }).locator('input[type=file]');
+    const csv = (name, head) => ({ name, mimeType: 'text/csv', buffer: Buffer.from(head) });
+    const preview = (kind, col) => ({ kind, headers: [col], source: 'auto', confidence: 0.4, needs_confirmation: true, fields: [{ name: 'label', required: true, header: col }], sample: [] });
+    await page.route('**/api/lists/preview', async (r) => {
+      const body = r.request().postData() ?? '';
+      const slow = body.includes('slow.csv');
+      if (slow) await new Promise((s) => setTimeout(s, 700));
+      return r.fulfill({ json: preview(body.includes('label_list') ? 'label_list' : 'wire_list', slow ? 'OldColumn' : 'NewColumn') });
+    });
+    await field('Label list').setInputFiles(csv('a.csv', 'x')); await soon(page, '.mapping');
+    await page.click('button:has-text("Confirm mapping")'); await soon(page, '.mapping.done');
+    await field('Wire list').setInputFiles(csv('b.csv', 'x')); await page.waitForFunction(() => document.querySelectorAll('.mapping').length === 2); await page.waitForTimeout(200);
+    check(await page.locator('.mapping.done').count() === 1, 'adding a second list keeps the first one confirmed');
+    await field('Label list').setInputFiles(csv('slow.csv', 'x')); await page.waitForTimeout(100);
+    await field('Label list').setInputFiles(csv('new.csv', 'x')); await page.waitForTimeout(1100);
+    check((await page.locator('.mapping').first().textContent()).includes('NewColumn') && await page.locator('text=OldColumn').count() === 0, 'a slow answer for a replaced file is ignored');
+    await page.close();
+  },
   async history() {
     let page = await open();
     await page.click('nav >> text=History'); await soon(page, '.hist-row');

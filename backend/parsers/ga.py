@@ -39,7 +39,8 @@ class GAParse:
 
 
 def _raster(page, dpi=150) -> np.ndarray:
-    pix = page.get_pixmap(dpi=dpi, alpha=False)
+    side = max(page.rect.width, page.rect.height) / 72 * dpi          # A0 at 150 dpi is about 7000 px
+    pix = page.get_pixmap(dpi=dpi if side <= 8000 else max(10, int(dpi * 8000 / side)), alpha=False)
     arr = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
     return cv2.cvtColor(arr, cv2.COLOR_RGB2BGR if pix.n == 3 else cv2.COLOR_GRAY2BGR)
 
@@ -148,6 +149,8 @@ def parse_ga_image(img: np.ndarray) -> GAParse:
 def parse_ga(data: bytes, filename: str = "") -> GAParse:
     if data[:4] == b"%PDF":
         return parse_ga_pdf(data)
+    from ..engine.uploads import check_pixels
+    check_pixels(data, filename or "GA drawing")
     arr = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
     if arr is None:
         raise ValueError("GA drawing is neither a readable PDF nor an image")

@@ -1,10 +1,20 @@
 # One command, fully offline once built:  cp .env.example .env && docker compose up --build   ->  http://localhost:8080
+x-logging: &logging            # keep at most 30 MB of logs per container
+  driver: json-file
+  options: { max-size: 10m, max-file: "3" }
+
 services:
   api:
     build: .
+    # Published images: set CABINETSIGHT_IMAGE and CABINETSIGHT_TAG in .env. Going back to an earlier tag is the rollback.
+    image: ${CABINETSIGHT_IMAGE:-cabinetsight}:${CABINETSIGHT_TAG:-local}
+    logging: *logging
     environment:
       DATABASE_URL: postgresql+psycopg2://cabinetsight:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/cabinetsight
       CABINETSIGHT_DATA: /data
+      CABINETSIGHT_MAX_PENDING_RUNS: ${CABINETSIGHT_MAX_PENDING_RUNS:-4}
+      CABINETSIGHT_LOG_LEVEL: ${CABINETSIGHT_LOG_LEVEL:-info}
+      CABINETSIGHT_DB_TIMEOUT: ${CABINETSIGHT_DB_TIMEOUT:-15}
     volumes: [ "cs_data:/data" ]
     depends_on:
       db: { condition: service_healthy }
@@ -14,9 +24,11 @@ services:
       timeout: 5s
       retries: 10
       start_period: 40s
+    stop_grace_period: 120s        # let running and waiting inspections finish and be saved (Docker's default kills after 10 s)
     restart: unless-stopped
   db:
     image: postgres:16-alpine
+    logging: *logging
     environment:
       POSTGRES_USER: cabinetsight
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
@@ -30,10 +42,24 @@ services:
     restart: unless-stopped
   nginx:
     image: nginx:1.27-alpine
+    logging: *logging
     # No login in the MVP, so only this computer can connect unless CABINETSIGHT_BIND says otherwise.
     ports: [ "${CABINETSIGHT_BIND:-127.0.0.1}:8080:80" ]
     volumes: [ "./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro" ]
     depends_on:
       api: { condition: service_healthy }
     restart: unless-stopped
+  backup:                      # not started by `up`; see deploy/backup.sh
+    image: postgres:16-alpine
+    profiles: [ tools ]
+    entrypoint: [ "sh", "/backup.sh" ]
+    environment:
+      PGHOST: db
+      PGUSER: cabinetsight
+      PGDATABASE: cabinetsight
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      KEEP: ${CABINETSIGHT_KEEP_BACKUPS:-7}
+    volumes: [ "cs_data:/data", "./backups:/backups", "./deploy/backup.sh:/backup.sh:ro" ]
+    depends_on:
+      db: { condition: service_healthy }
 volumes: { cs_data: {}, cs_pg: {} }

@@ -47,8 +47,8 @@ function Dropzone({ slot, files, onChange }: { slot: (typeof SLOTS)[number]; fil
   );
 }
 
-export default function NewInspection({ checks, checksFailed, onRun, onError, onInfo }: {
-  checks: CheckInfo[]; checksFailed: boolean; onRun: (r: Run) => void; onError: (m: string) => void; onInfo: (m: string) => void;
+export default function NewInspection({ checks, checksFailed, onRun, onError }: {
+  checks: CheckInfo[]; checksFailed: boolean; onRun: (r: Run) => void; onError: (m: string) => void;
 }) {
   const [files, setFiles] = useState<Record<Slot, File[]>>({ photo: [], ga: [], label_list: [], wire_list: [], checklist: [], closeups: [] });
   const [project, setProject] = useState('Control cabinet QC');
@@ -62,16 +62,20 @@ export default function NewInspection({ checks, checksFailed, onRun, onError, on
   const timer = useRef<number | undefined>(undefined);
 
   const LISTS = ['label_list', 'wire_list', 'checklist'] as const;
+  const previewed = useRef<Record<string, File | undefined>>({});
   useEffect(() => {
     LISTS.forEach((k) => {
       const f = files[k][0];
+      if (previewed.current[k] === f) return;         // only the list that changed: confirming the others stays valid
+      previewed.current[k] = f;
       setConfirmed((c) => ({ ...c, [k]: false }));
       if (!f) { setPreviews((p) => ({ ...p, [k]: null })); return; }
       api.previewList(k, f).then((pv) => {
+        if (previewed.current[k] !== f) return;       // a newer file was chosen meanwhile
         setPreviews((p) => ({ ...p, [k]: pv }));
         setMapped((m) => ({ ...m, [k]: Object.fromEntries(pv.fields.filter((x) => x.header).map((x) => [x.name, x.header as string])) }));
         setConfirmed((c) => ({ ...c, [k]: !pv.needs_confirmation }));
-      }).catch((e) => { setPreviews((p) => ({ ...p, [k]: null })); onError((e as Error).message); });
+      }).catch((e) => { if (previewed.current[k] !== f) return; setPreviews((p) => ({ ...p, [k]: null })); onError((e as Error).message); });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [files.label_list[0], files.wire_list[0], files.checklist[0]]);
@@ -103,13 +107,13 @@ export default function NewInspection({ checks, checksFailed, onRun, onError, on
     fd.set('project_name', project); fd.set('profile', profile); fd.set('checks', selected.join(','));
     start('run', () => api.createRun(fd));
   };
-  const sample = async () => {
+  const sample = () => {
     if (noChecks) { onError('Select at least one check.'); return; }
-    try {
+    start('sample', async () => {                     // busy from the first click, so a double-click cannot start two inspections
       const s = await api.samples();
-      if (!s.samples.length) { onInfo('No bundled sample cabinet found.'); return; }
-      start('sample', () => api.runSample(s.samples[0], selected.join(','), profile));
-    } catch (e) { onError((e as Error).message); }
+      if (!s.samples.length) throw new Error('No bundled sample cabinet found.');
+      return api.runSample(s.samples[0], selected.join(','), profile);
+    });
   };
 
   return (
