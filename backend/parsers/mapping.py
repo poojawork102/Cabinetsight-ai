@@ -18,7 +18,7 @@ def _file():
 
 
 def signature(kind: str, headers: list[str]) -> str:
-    return hashlib.sha1((kind + "|" + "|".join(h.strip().lower() for h in headers)).encode()).hexdigest()[:16]
+    return hashlib.sha1((kind + "|" + "|".join(h.strip().lower() for h in headers)).encode(), usedforsecurity=False).hexdigest()[:16]
 
 
 def _read() -> dict:

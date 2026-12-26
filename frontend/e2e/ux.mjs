@@ -15,12 +15,12 @@ const rows = ID.map((run_id, i) => ({ run_id, parent_run_id: i ? ID[0] : null, p
 const CHECKS = ['Device presence', 'Device labels', 'Wire ferrules', 'Photo alignment', 'Wire colour'].map((name, i) => ({ id: `c${i}`, ui_key: `c${i}`, name, version: '1', requires: [], enabled: i < 4 }));
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--no-sandbox'] });
-async function open({ width = 1360, runs = rows, checksFail = false, reduced = false, hash = '' } = {}) {
+async function open({ width = 1360, runs = rows, checksFail = false, reduced = false, hash = '', busy = false } = {}) {
   const page = await browser.newPage({ viewport: { width, height: 800 }, reducedMotion: reduced ? 'reduce' : 'no-preference' });
   page.posts = 0;
   await page.route('**/api/**', (r) => {
     const p = new URL(r.request().url()).pathname;
-    if (r.request().method() === 'POST') { page.posts++; return r.fulfill({ json: full(0) }); }
+    if (r.request().method() === 'POST') { page.posts++; return busy ? r.fulfill({ status: 429, headers: { 'retry-after': '20' }, json: { detail: 'Other inspections are still running. Please try again in about 20 seconds.' } }) : r.fulfill({ json: full(0) }); }
     if (p.endsWith('/health')) return r.fulfill({ json: { status: 'ok', version: 't', ocr_engine: 'easyocr 1.7.2', model_hash: '' } });
     if (p.endsWith('/checks')) return checksFail ? r.fulfill({ status: 500, json: { detail: 'x' } }) : r.fulfill({ json: { checks: CHECKS, profiles: [] } });
     if (p.endsWith('/photo') || p.includes('/evidence/')) return r.fulfill({ body: photo, contentType: 'image/jpeg' });
@@ -100,6 +100,15 @@ const parts = {
     await page.locator('.drop input[type=file]').first().setInputFiles({ name: 'p.jpg', mimeType: 'image/jpeg', buffer: photo });
     await page.click('button:has-text("Run inspection")'); await page.waitForTimeout(500);
     check(page.posts === 0, 'with every check unticked, nothing runs');
+    await page.close();
+  },
+  async busy() {
+    const page = await open({ busy: true });
+    await soon(page, '.chip');
+    await page.locator('.drop input[type=file]').first().setInputFiles({ name: 'p.jpg', mimeType: 'image/jpeg', buffer: photo });
+    await page.click('button:has-text("Run inspection")');
+    check(await soon(page, '.toast.err:has-text("try again in about 20 seconds")') && await page.locator('.file-chip').count() === 1 && await page.locator('button:has-text("Run inspection")').isEnabled(),
+      'when the queue is full the user is told, keeps their files and can retry');
     await page.close();
   },
   async history() {
