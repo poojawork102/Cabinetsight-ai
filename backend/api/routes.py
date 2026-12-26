@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 
 from .. import db
-from ..config import MAX_UPLOAD_MB, ROOT, VERSION
+from ..config import MAX_PENDING_RUNS, MAX_UPLOAD_MB, ROOT, VERSION
 from ..cv.ocr_engine import get_engine
 from ..engine import runs as R
 from ..engine.uploads import UploadError
@@ -19,6 +20,20 @@ router = APIRouter()
 RUN_RE = re.compile(r"^CS-\d{6}-[A-F0-9]{4}$")
 EV_RE = re.compile(r"^r\d{1,4}(_before)?$")
 SAMPLES = ROOT / "assets" / "test-inputs"
+
+
+_slots = threading.BoundedSemaphore(MAX_PENDING_RUNS)
+
+
+def analysis_slot():
+    """Bounds the queue in front of the single CPU-bound analysis. Per process: the app runs as one uvicorn worker."""
+    slots = _slots
+    if not slots.acquire(blocking=False):
+        raise HTTPException(429, "Other inspections are still running. Please try again in about 20 seconds.", headers={"Retry-After": "20"})
+    try:
+        yield
+    finally:
+        slots.release()
 
 
 def _read(f: UploadFile | None) -> tuple[str, bytes] | None:
@@ -56,7 +71,7 @@ def checks():
     return {"checks": R.registry().describe(), "profiles": ["conservative", "balanced"]}
 
 
-@router.post("/runs", response_model=InspectionRun)
+@router.post("/runs", response_model=InspectionRun, dependencies=[Depends(analysis_slot)])
 def create_run(
     photo: UploadFile = File(..., description="Cabinet photo (JPG/PNG)"),
     ga: UploadFile | None = File(None, description="GA drawing (PDF)"),
@@ -119,7 +134,7 @@ def get_run(run_id: str):
     return _run_or_404(run_id)
 
 
-@router.post("/runs/{run_id}/recheck", response_model=InspectionRun)
+@router.post("/runs/{run_id}/recheck", response_model=InspectionRun, dependencies=[Depends(analysis_slot)])
 def recheck(run_id: str, photo: UploadFile = File(...), closeups: list[UploadFile] = File(default=[])):
     parent = _run_or_404(run_id)
     p = _read(photo)
@@ -181,7 +196,7 @@ def samples():
     return {"samples": _samples()}
 
 
-@router.post("/samples/{sample_id}/run", response_model=InspectionRun)
+@router.post("/samples/{sample_id}/run", response_model=InspectionRun, dependencies=[Depends(analysis_slot)])
 def run_sample(sample_id: str, checks: str = Form(""), profile: str = Form("conservative")):
     if sample_id not in _samples():
         raise HTTPException(404, "Unknown sample")

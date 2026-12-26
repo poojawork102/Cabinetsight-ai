@@ -20,8 +20,9 @@ Click **Try a sample cabinet** for an instant run-through using the bundled samp
 
 ```bash
 cp .env.example .env && $EDITOR .env      # set POSTGRES_PASSWORD
-docker compose up --build                 # http://localhost:8080  (nginx → api → postgres)
+docker compose up --build                 # http://localhost:8080  (nginx → api → postgres), this computer only
 ```
+There is no login, so the port is bound to this computer. To let others on a trusted network connect, set `CABINETSIGHT_BIND=0.0.0.0` in `.env`.
 The image builds the UI in a Node stage, is CPU-only, runs as a non-root user and has the OCR weights baked in, so the running container needs no internet.
 
 ## What is implemented

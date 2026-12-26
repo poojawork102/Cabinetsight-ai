@@ -10,6 +10,9 @@ DATA_DIR = Path(os.environ.get("CABINETSIGHT_DATA", ROOT / "data"))
 DATABASE_URL = os.environ.get("DATABASE_URL", f"sqlite:///{(DATA_DIR / 'cabinetsight.db').as_posix()}")
 CHECKS_YAML = Path(os.environ.get("CABINETSIGHT_CHECKS", Path(__file__).parent / "checks.yaml"))
 MAX_UPLOAD_MB = int(os.environ.get("CABINETSIGHT_MAX_UPLOAD_MB", "25"))
+# Inspections run one at a time; this many may be running + waiting before new ones get 429. Four 12 MP photos (~23 s each)
+# still finish inside nginx's 180 s proxy timeout.
+MAX_PENDING_RUNS = max(1, int(os.environ.get("CABINETSIGHT_MAX_PENDING_RUNS", "4")))
 ALLOWED_ORIGINS = [o.strip() for o in os.environ.get(
     "CABINETSIGHT_CORS", "http://localhost:8000,http://127.0.0.1:8000,http://localhost:5173").split(",") if o.strip()]
 VERSION = "1.0.0"

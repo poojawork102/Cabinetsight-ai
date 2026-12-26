@@ -3,9 +3,11 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import db
@@ -27,9 +29,20 @@ app.add_middleware(CORSMiddleware, allow_origins=ALLOWED_ORIGINS, allow_credenti
                    allow_methods=["GET", "POST"], allow_headers=["*"])
 
 
+def _cross_site(request: Request) -> JSONResponse | None:
+    """There is no login, so any web page open in the user's browser could otherwise start inspections on localhost.
+    Browsers always send Origin on such requests; curl and scripts send none and are unaffected."""
+    origin = request.headers.get("origin")
+    if request.method in ("GET", "HEAD", "OPTIONS") or not origin or origin in ALLOWED_ORIGINS:
+        return None
+    if urlsplit(origin).hostname == request.url.hostname:          # hostname only: nginx forwards Host without the port
+        return None
+    return JSONResponse({"detail": "Cross-site request blocked"}, status_code=403)
+
+
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    resp = await call_next(request)
+    resp = _cross_site(request) or await call_next(request)
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("X-Frame-Options", "DENY")
     resp.headers.setdefault("Referrer-Policy", "no-referrer")
