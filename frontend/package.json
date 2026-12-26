@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "gen:api": "openapi-typescript openapi.json -o src/api-types.ts",
-    "e2e": "node e2e/smoke.mjs && node e2e/images-history.mjs"
+    "e2e": "node e2e/smoke.mjs && node e2e/images-history.mjs && node e2e/loading.mjs"
   },
   "dependencies": {
     "framer-motion": "^11.11.17",

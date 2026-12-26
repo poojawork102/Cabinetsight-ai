@@ -74,3 +74,19 @@ def test_large_history_page_is_fast_at_any_depth(empty_db):
         t = time.perf_counter()
         assert len(empty_db.list_runs(25, before)["runs"]) == 25
         assert time.perf_counter() - t < 1.0                     # generous: guards against loading the whole table
+
+
+def test_history_query_count_does_not_grow_with_rows(empty_db):
+    """No N+1: the same number of SQL statements for 0, 1 and 50 runs."""
+    from sqlalchemy import event
+    seen = []
+    event.listen(empty_db.engine(), "before_cursor_execute", lambda *a: seen.append(a[2]))
+    counts = []
+    for target in (0, 1, 50):
+        for i in range(target):
+            if empty_db.get_run(_run(i, i)["run_id"]) is None:
+                empty_db.insert_run(_run(i, i))
+        seen.clear()
+        assert len(empty_db.list_runs(100)["runs"]) == target
+        counts.append(len(seen))
+    assert counts == [2, 2, 2]
