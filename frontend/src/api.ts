@@ -6,6 +6,7 @@ export type Run = S['InspectionRun'];
 export type Result = S['CheckResult'];
 export type Verdict = Result['verdict'];
 export type RunSummary = S['RunSummary'];
+export type RunList = S['RunList'];
 export type CheckInfo = S['CheckInfo'];
 export type Health = S['HealthResponse'];
 export type MappingPreview = S['MappingPreview'];
@@ -42,7 +43,7 @@ export const api = {
     return request<MappingPreview>('/lists/preview', { method: 'POST', body: fd });
   },
   createRun: (fd: FormData) => request<Run>('/runs', { method: 'POST', body: fd }),
-  listRuns: () => request<{ runs: RunSummary[] }>('/runs'),
+  listRuns: (before?: string) => request<RunList>(`/runs?limit=25${before ? `&before=${encodeURIComponent(before)}` : ''}`),
   getRun: (id: string) => request<Run>(`/runs/${id}`),
   recheck: (id: string, photo: File) => {
     const fd = new FormData();

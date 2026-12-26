@@ -619,8 +619,19 @@ export interface components {
         Reason: "MISSING" | "ORDER_SWAP" | "WRONG_LABEL" | "NO_LABEL" | "NO_FERRULE" | "WRONG_FERRULE" | "WRONG_COLOUR" | "EXTRA" | "OCCLUDED" | "LOW_OCR" | "OUT_OF_FRAME" | "BLUR" | "NO_ALIGNMENT" | "NO_REFERENCE" | "OCR_UNAVAILABLE" | "CHECK_ERROR" | "UNPARSED" | "NOT_ENABLED" | "DEPENDENCY";
         /** RunList */
         RunList: {
+            /**
+             * Next Cursor
+             * @description Pass as `before` to get the next page; null on the last page
+             */
+            next_cursor?: string | null;
             /** Runs */
             runs: components["schemas"]["RunSummary"][];
+            /**
+             * Total
+             * @description All stored runs, not just this page
+             * @default 0
+             */
+            total: number;
         };
         /** RunSummary */
         RunSummary: {
@@ -754,6 +765,8 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                /** @description next_cursor of the previous page */
+                before?: string | null;
             };
             header?: never;
             path?: never;

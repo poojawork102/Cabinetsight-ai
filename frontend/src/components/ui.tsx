@@ -1,5 +1,5 @@
 import { AnimatePresence, animate, motion, useMotionValue, useTransform } from 'framer-motion';
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ImgHTMLAttributes, type ReactNode } from 'react';
 
 /** Button with press feedback and a click ripple. */
 type BtnProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onDrag' | 'onDragStart' | 'onDragEnd' | 'onAnimationStart' | 'style'> & {
@@ -92,6 +92,13 @@ export function Lightbox({ src, onClose }: { src: string | null; onClose: () => 
       )}
     </AnimatePresence>
   );
+}
+
+/** Image with an explicit failure message, so a missing photo or snippet never looks like an empty result. */
+export function Img({ src, alt, failText, ...rest }: ImgHTMLAttributes<HTMLImageElement> & { src: string; alt: string; failText: string }) {
+  const [failed, setFailed] = useState<string | null>(null);     // the src that failed: a new src is tried again
+  if (failed === src) return <div className="img-fail" role="img" aria-label={`${alt} (${failText})`}>{failText}</div>;
+  return <img src={src} alt={alt} onError={() => setFailed(src)} {...rest} />;
 }
 
 export function Card({ children, className = '', delay = 0 }: { children: ReactNode; className?: string; delay?: number }) {

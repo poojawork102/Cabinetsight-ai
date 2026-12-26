@@ -131,6 +131,8 @@ class RunSummary(BaseModel):
 
 class RunList(BaseModel):
     runs: list[RunSummary]
+    total: int = Field(default=0, description="All stored runs, not just this page")
+    next_cursor: Optional[str] = Field(default=None, description="Pass as `before` to get the next page; null on the last page")
 
 
 class CheckInfo(BaseModel):

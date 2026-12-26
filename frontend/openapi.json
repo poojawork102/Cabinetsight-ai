@@ -840,12 +840,30 @@
       },
       "RunList": {
         "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `before` to get the next page; null on the last page",
+            "title": "Next Cursor"
+          },
           "runs": {
             "items": {
               "$ref": "#/components/schemas/RunSummary"
             },
             "title": "Runs",
             "type": "array"
+          },
+          "total": {
+            "default": 0,
+            "description": "All stored runs, not just this page",
+            "title": "Total",
+            "type": "integer"
           }
         },
         "required": [
@@ -1062,8 +1080,28 @@
             "required": false,
             "schema": {
               "default": 100,
+              "maximum": 500,
+              "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "next_cursor of the previous page",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "next_cursor of the previous page",
+              "title": "Before"
             }
           }
         ],
