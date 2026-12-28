@@ -7,9 +7,9 @@ Give it a cabinet photo and the engineering documents. It finds missing, swapped
 [![CI](https://github.com/poojawork102/Cabinetsight-ai/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/poojawork102/Cabinetsight-ai/actions/workflows/ci.yml)
 [![Docker](https://img.shields.io/docker/v/pooja102/cabinetsight?sort=semver&label=Docker%20Hub)](https://hub.docker.com/r/pooja102/cabinetsight)
 
-![A cabinet is scanned, three faults are found, and all three close after the repair](docs/images/demo.gif)
+[![A cabinet is scanned, three faults are found, and all three close after the repair](docs/images/demo.gif)](https://youtu.be/-tPAl0qW9so)
 
-<sub>Real app, generated sample cabinet, shortened.</sub>
+**[▶ Watch the 90-second demo](https://youtu.be/-tPAl0qW9so)** <sub>· real app, generated sample cabinet</sub>
 
 ## Try it
 
